@@ -56,6 +56,20 @@ describe("POST /api/compose", () => {
     vi.restoreAllMocks();
   });
 
+  it("prints what the model wrote in development only, without the key", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await (await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }))).text();
+    vi.stubEnv("NODE_ENV", "production");
+    await (await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }))).text();
+    expect(log).not.toHaveBeenCalled();
+    vi.stubEnv("NODE_ENV", "development");
+    const res = await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }));
+    expect(await res.text()).toBe("root = ");
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).toContain("root = ");
+    expect(JSON.stringify(log.mock.calls)).not.toContain(BYOK);
+  });
+
   it("streams OpenUI Lang with the server key on the free tier and sets a visitor cookie", async () => {
     const res = await POST(request({ mode: "new", prompt: "sad" }));
     expect(res.status).toBe(200);

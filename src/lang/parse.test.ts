@@ -38,7 +38,49 @@ describe("parseProgram", () => {
   });
 });
 
+// The model does not always keep every part in the one array it is asked for.
+// Whatever the brackets look like, a well-formed part has to be played.
+describe("parseProgram with parts outside the parts array", () => {
+  const head = 'root = Song("t", 132, "C", "major", 8, [Knob("happy", "tempo:+", 70)], ';
+  const drums = 'DrumPattern(1, 8, "x...x...x...x...", "....x.......x...", "x.x.x.x.x.x.x.x.")';
+  const chord = 'Chord("C", 1, 1, 4, true)';
+  const bass = 'Note("bass", "C2", 1, 1, 1, 0.8)';
+  const piano = 'Note("piano", "E5", 2, 1, 1, 0.8)';
+  const shapes: Record<string, string> = {
+    "a second array for the music": `${head}[\n  ${drums}\n], [\n  ${chord},\n  ${bass},\n  ${piano}\n])\n`,
+    "an array per bar": `${head}[\n  ${drums}\n], [\n  ${chord},\n  ${bass}\n], [\n  ${piano}\n])\n`,
+    "nested arrays": `${head}[\n  [${drums}],\n  [${chord}, ${bass}],\n  [${piano}]\n])\n`,
+    "loose lines after the song": `${head}[\n  ${drums}\n])\n${chord}\n${bass}\n${piano}\n`,
+    "named lines nobody refers to": `${head}[\n  ${drums}\n])\nc1 = ${chord}\nb1 = ${bass}\np1 = ${piano}\n`,
+    "named lines the song refers to": `${head}[d1, c1, b1, p1])\nd1 = ${drums}\nc1 = ${chord}\nb1 = ${bass}\np1 = ${piano}\n`,
+    "a name given inside the array": `${head}[\n  drums = ${drums},\n  drums,\n  ${chord},\n  ${bass},\n  ${piano}\n])\n`,
+    "divider lines": `${head}[\n  ${drums},\n  -- Bar 1 --\n  ${chord},\n  ${bass},\n  -- Bar 2 --\n  ${piano}\n])\n`,
+    "a part missing its closing bracket": `${head}[\n  ${drums},\n  Chord("C", 1, 1, 4,\n  ${chord},\n  ${bass},\n  ${piano}\n])\n`,
+  };
+
+  for (const [name, source] of Object.entries(shapes)) {
+    it.each([false, true])(`keeps every part given ${name} (complete: %s)`, (complete) => {
+      const p = parseProgram(source, complete);
+      expect(p.header).toMatchObject({ title: "t", bpm: 132 });
+      expect(p.knobs).toHaveLength(1);
+      expect(p.drums).toHaveLength(1);
+      expect(p.chords).toEqual([expect.objectContaining({ symbol: "C", bar: 1, length: 4 })]);
+      expect(p.notes.map((n) => n.pitch)).toEqual(["C2", "E5"]);
+      expect(streamBar(p)).toBe(2);
+    });
+  }
+});
+
 describe("streamBar", () => {
+  it("is not moved on by drum patterns, which are written for many bars ahead", () => {
+    const source = `root = Song("t", 90, "C", "major", 8, [], [
+  DrumPattern(1, 4, "x...", "....", "x.x."),
+  DrumPattern(5, 4, "x...", "....", "x.x."),
+`;
+    expect(streamBar(parseProgram(source, false))).toBe(1);
+    expect(streamBar(parseProgram(`${source}  Chord("C", 1, 1, 4),\n  Chord("F", 2, 1, 4),\n  DrumPattern(8, 1, "x", "x", "x"),\n`, false))).toBe(2);
+  });
+
   it("is the bar of the last part written, so a bar counts as done only once the next one starts", () => {
     const lines = text.split("\n");
     const upTo = (n: number) => parseProgram(lines.slice(0, n).join("\n") + "\n", false);

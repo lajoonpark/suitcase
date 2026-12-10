@@ -51,6 +51,22 @@ async function freeTierGate(req: Request, request: ComposeRequest, setCookie?: s
   return { ok: true, onUsage: (u) => void recordSpend(redis, today, u.costUsd).catch(() => undefined) };
 }
 
+/** Development only: print what the model wrote, to see why a song came out wrong. */
+function printed(stream: ReadableStream<string>, mode: string): ReadableStream<string> {
+  let text = "";
+  return stream.pipeThrough(
+    new TransformStream<string, string>({
+      transform(chunk, controller) {
+        text += chunk;
+        controller.enqueue(chunk);
+      },
+      flush() {
+        console.log(`[compose ${mode}]\n${text}`);
+      },
+    }),
+  );
+}
+
 export async function POST(req: Request): Promise<Response> {
   const { setCookie } = visitorKeys(req);
   let body: unknown;
@@ -96,6 +112,8 @@ export async function POST(req: Request): Promise<Response> {
     if (status === 402) return json(503, FREE_TIER_CLOSED, setCookie);
     return json(502, { code: "upstream", message: "The music model is unavailable right now." }, setCookie);
   }
+
+  if (process.env.NODE_ENV === "development") stream = printed(stream, request.mode);
 
   const headers = new Headers({ "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
   if (setCookie) headers.set("set-cookie", setCookie);

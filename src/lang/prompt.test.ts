@@ -16,6 +16,14 @@ describe("buildMessages", () => {
     expect(system).not.toMatch(/then all (Chords|bass|piano)/i);
   });
 
+  it("asks for every part inline in one array, with nothing suggesting named parts instead", () => {
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    expect(system).toContain("exactly one parts array");
+    expect(system).not.toMatch(/prefer references|use references|component definitions|hoisting|every defined name/i);
+    expect(system).toContain("## Examples");
+    expect(system).toContain("Arguments are POSITIONAL");
+  });
+
   it("never shows the model the invalid fixture note", () => {
     expect(buildMessages({ mode: "new", prompt: "sad" })[0].content).not.toContain('"H4"');
   });

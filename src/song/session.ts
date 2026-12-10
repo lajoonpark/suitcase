@@ -119,6 +119,7 @@ export class SongSession {
     let knobsFinal = false;
     const begin = () => {
       started = true;
+      knobsFinal = false;
       engine.stop();
       timeline.clear();
       useKnobStore.getState().setKnobs([]);
@@ -128,7 +129,8 @@ export class SongSession {
       this.latestRewrite = "";
       this.retryPrompt = null;
     };
-    const absorb = (done: boolean) => {
+    const hasMelodicParts = () => timeline.all().some((e) => e.instrument !== "drums");
+    const absorb = (done: boolean, lastTry = false) => {
       const program = parseProgram(this.source, done);
       if (program.header && !this.header) this.header = program.header;
       if (!knobsFinal) {
@@ -140,23 +142,30 @@ export class SongSession {
       const bars = this.header?.bars ?? Infinity;
       timeline.add(expandAll(program).filter((e) => barOf(e.startBeat) <= bars));
       timeline.markStreamPosition(streamBar(program), done);
-      if (!playing && this.header && timeline.completeThroughBar >= 1 && timeline.all().length > 0) {
+      const playable = hasMelodicParts() || (lastTry && timeline.all().length > 0);
+      if (!playing && this.header && timeline.completeThroughBar >= 1 && playable) {
         playing = true;
         engine.play(timeline, this.header);
       }
     };
 
     try {
-      for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
+      // Now and then the model writes the drums and nothing else. Ask once more
+      // before playing that; twice in a row, take it as what was asked for.
+      for (const lastTry of [false, true]) {
+        if (lastTry) begin();
+        for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
+          if (controller.signal.aborted) return;
+          if (!started) begin();
+          this.source += chunk;
+          absorb(false);
+          this.changed();
+        }
         if (controller.signal.aborted) return;
         if (!started) begin();
-        this.source += chunk;
-        absorb(false);
-        this.changed();
+        absorb(true, lastTry);
+        if (playing || timeline.all().length === 0) break;
       }
-      if (controller.signal.aborted) return;
-      if (!started) begin();
-      absorb(true);
       this.state = this.header && playing ? "playing" : "error";
       if (this.state === "error") {
         this.error = { status: 0, code: "empty", message: "The model did not write a song. Try again." };

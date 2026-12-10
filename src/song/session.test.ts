@@ -128,6 +128,51 @@ function program(lines: string[]): string {
   return `root = Song("Empty Rooms", 70, "A", "minor", 8, [], [\n${lines.map((l) => `  ${l},`).join("\n")}\n])\n`;
 }
 
+describe("SongSession.compose when only the drums turn up", () => {
+  const drumsOnly = program(['DrumPattern(1, 8, "x...x...x...x...", "....x.......x...", "x.x.x.x.x.x.x.x.")']);
+
+  function setup(replies: (string | Error)[]) {
+    const prompts: string[] = [];
+    async function* compose(req: ComposeRequest) {
+      prompts.push(req.prompt);
+      const reply = replies.shift()!;
+      if (reply instanceof Error) throw reply;
+      yield* chunked(reply, 10);
+    }
+    const engine = fakeEngine();
+    const timeline = new Timeline();
+    return { prompts, engine, timeline, session: new SongSession({ timeline, engine, compose }) };
+  }
+
+  it("asks once more instead of playing them alone", async () => {
+    const { prompts, engine, timeline, session } = setup([drumsOnly, sadExample]);
+    await session.compose("sad");
+    expect(prompts).toEqual(["sad", "sad"]);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(timeline.all().length).toBe(expandAll(parseProgram(sadExample, true)).length);
+    expect(session.source).toBe(sadExample);
+    expect(session.state).toBe("playing");
+    expect(useKnobStore.getState().knobs).toHaveLength(2);
+  });
+
+  it("plays them if that is what comes back twice (the listener may have asked for drums)", async () => {
+    const { prompts, engine, session } = setup([drumsOnly, drumsOnly]);
+    await session.compose("just a drum solo");
+    expect(prompts).toHaveLength(2);
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(session.state).toBe("playing");
+  });
+
+  it("shows the error when the second request is refused", async () => {
+    const { engine, session } = setup([drumsOnly, Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" })]);
+    await session.compose("sad");
+    expect(engine.play).not.toHaveBeenCalled();
+    expect(session.state).toBe("error");
+    expect(session.error).toMatchObject({ code: "quota" });
+    expect(session.retryPrompt).toBe("sad");
+  });
+});
+
 describe("SongSession.compose failures", () => {
   it("keeps the current song playing when a new compose is refused", async () => {
     let refuse = false;

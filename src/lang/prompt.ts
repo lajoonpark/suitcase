@@ -30,6 +30,7 @@ Write root = Song(...) with every part inline in its arrays, one component per l
 4. Then the music bar by bar, because each bar plays as soon as the next one starts: for bar 1, its Chord(s), then its bass Notes, then its piano Notes; then the same for bar 2, and so on. Never go back to an earlier bar.`;
 
 const RULES = [
+  "Write exactly one parts array: open it after the controls, put every DrumPattern, Chord and Note straight into it, and close it once, after the last note of the last bar. No array per bar, no arrays inside it, no named parts, nothing after the closing ]).",
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",
   "Bar 1 is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
   "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests, ending on a chord tone.",
@@ -40,13 +41,28 @@ const RULES = [
   "Velocity is 0..1. Match tempo, density and dynamics to the feeling.",
 ];
 
+/**
+ * OpenUI's stock advice is to name components and define them after the root.
+ * A song has to arrive in playing order, so that advice contradicts ours, and a
+ * model that follows half of each writes parts the song never refers to.
+ */
+const CONFLICTING_ADVICE = [
+  /^4\. Use references for readability.*\n/m,
+  / Sub-components can be inline or referenced; prefer references for better streaming\./,
+  /## Hoisting & Streaming \(CRITICAL\)[\s\S]*?(?=## Examples)/,
+  /^2\. Every referenced name is defined\..*\n/m,
+];
+
 let cachedSystemPrompt: string | null = null;
 
 export function systemPrompt(): string {
-  cachedSystemPrompt ??= generateSystemPrompt({
-    library: spec as LibrarySpec,
-    promptOptions: { preamble: PREAMBLE, examples: [promptExample.trim()], additionalRules: RULES },
-  });
+  cachedSystemPrompt ??= CONFLICTING_ADVICE.reduce(
+    (prompt, advice) => prompt.replace(advice, ""),
+    generateSystemPrompt({
+      library: spec as LibrarySpec,
+      promptOptions: { preamble: PREAMBLE, examples: [promptExample.trim()], additionalRules: RULES },
+    }),
+  );
   return cachedSystemPrompt;
 }
 
