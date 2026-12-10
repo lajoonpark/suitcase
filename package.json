@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "gen:spec": "openui --no-telemetry generate src/lang/library.tsx --spec --no-interactive > src/lang/openui.spec.json"
   },
   "dependencies": {
     "@openuidev/lang-core": "^1.3.0",

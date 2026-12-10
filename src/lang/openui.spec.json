@@ -1,0 +1,291 @@
+{
+  "root": "Song",
+  "components": {
+    "Song": {
+      "signature": "Song(title: string, bpm: number, key: string, scale: string, bars: number, knobs: (Knob | Toggle)[], parts: (DrumPattern | Chord | Note)[])",
+      "description": "The whole song: header, the listener's controls, then every musical part."
+    },
+    "Knob": {
+      "signature": "Knob(label: string, levers: string, value?: number)",
+      "description": "A dial for one feeling in the song. The listener turns it to reshape the music."
+    },
+    "Toggle": {
+      "signature": "Toggle(label: string, levers: string, value?: boolean)",
+      "description": "An on/off switch for one feeling in the song."
+    },
+    "DrumPattern": {
+      "signature": "DrumPattern(fromBar: number, repeat: number, kick: string, snare: string, hat: string)",
+      "description": "One bar of drums, repeated for several bars. Plays, draws nothing."
+    },
+    "Chord": {
+      "signature": "Chord(symbol: string, bar: number, beat: number, length: number, strum?: boolean)",
+      "description": "A guitar chord. Plays, draws nothing."
+    },
+    "Note": {
+      "signature": "Note(instrument: \"piano\" | \"bass\", pitch: string, bar: number, beat: number, length: number, velocity?: number)",
+      "description": "A single melody (piano) or bass note. Plays, draws nothing."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Song",
+      "components": [
+        "Song"
+      ],
+      "notes": [
+        "Write root = Song(...) first, with every part inline, one component per line.",
+        "Writing order inside Song: knobs, then DrumPattern, then all Chords, then all bass Notes, then all piano (melody) Notes."
+      ]
+    },
+    {
+      "name": "Controls",
+      "components": [
+        "Knob",
+        "Toggle"
+      ],
+      "notes": [
+        "Name controls after feelings from the prompt, never technical terms."
+      ]
+    },
+    {
+      "name": "Music",
+      "components": [
+        "DrumPattern",
+        "Chord",
+        "Note"
+      ],
+      "notes": [
+        "Repeat a DrumPattern instead of writing hits one by one.",
+        "Times are bar (1-based) and beat (1 to 4.75) in 4/4."
+      ]
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Song": {
+        "$ref": "#/$defs/Song"
+      },
+      "Knob": {
+        "$ref": "#/$defs/Knob"
+      },
+      "Toggle": {
+        "$ref": "#/$defs/Toggle"
+      },
+      "DrumPattern": {
+        "$ref": "#/$defs/DrumPattern"
+      },
+      "Chord": {
+        "$ref": "#/$defs/Chord"
+      },
+      "Note": {
+        "$ref": "#/$defs/Note"
+      }
+    },
+    "required": [
+      "Song",
+      "Knob",
+      "Toggle",
+      "DrumPattern",
+      "Chord",
+      "Note"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Song": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "bpm": {
+            "type": "number"
+          },
+          "key": {
+            "type": "string"
+          },
+          "scale": {
+            "type": "string"
+          },
+          "bars": {
+            "type": "number"
+          },
+          "knobs": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Knob"
+                },
+                {
+                  "$ref": "#/$defs/Toggle"
+                }
+              ]
+            }
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DrumPattern"
+                },
+                {
+                  "$ref": "#/$defs/Chord"
+                },
+                {
+                  "$ref": "#/$defs/Note"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "title",
+          "bpm",
+          "key",
+          "scale",
+          "bars",
+          "knobs",
+          "parts"
+        ],
+        "additionalProperties": false,
+        "description": "The whole song: header, the listener's controls, then every musical part."
+      },
+      "Knob": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "levers": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "levers"
+        ],
+        "additionalProperties": false,
+        "description": "A dial for one feeling in the song. The listener turns it to reshape the music."
+      },
+      "Toggle": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "levers": {
+            "type": "string"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "levers"
+        ],
+        "additionalProperties": false,
+        "description": "An on/off switch for one feeling in the song."
+      },
+      "DrumPattern": {
+        "type": "object",
+        "properties": {
+          "fromBar": {
+            "type": "number"
+          },
+          "repeat": {
+            "type": "number"
+          },
+          "kick": {
+            "type": "string"
+          },
+          "snare": {
+            "type": "string"
+          },
+          "hat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fromBar",
+          "repeat",
+          "kick",
+          "snare",
+          "hat"
+        ],
+        "additionalProperties": false,
+        "description": "One bar of drums, repeated for several bars. Plays, draws nothing."
+      },
+      "Chord": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "bar": {
+            "type": "number"
+          },
+          "beat": {
+            "type": "number"
+          },
+          "length": {
+            "type": "number"
+          },
+          "strum": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol",
+          "bar",
+          "beat",
+          "length"
+        ],
+        "additionalProperties": false,
+        "description": "A guitar chord. Plays, draws nothing."
+      },
+      "Note": {
+        "type": "object",
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "enum": [
+              "piano",
+              "bass"
+            ]
+          },
+          "pitch": {
+            "type": "string"
+          },
+          "bar": {
+            "type": "number"
+          },
+          "beat": {
+            "type": "number"
+          },
+          "length": {
+            "type": "number"
+          },
+          "velocity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "instrument",
+          "pitch",
+          "bar",
+          "beat",
+          "length"
+        ],
+        "additionalProperties": false,
+        "description": "A single melody (piano) or bass note. Plays, draws nothing."
+      }
+    }
+  }
+}
