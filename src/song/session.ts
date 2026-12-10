@@ -2,15 +2,24 @@ import { latestBar, parseProgram } from "@/lang/parse";
 import type { ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
 import { expandAll } from "@/music/expand";
+import { BEATS_PER_BAR, barOf } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
-import type { SongHeader } from "@/music/types";
+import type { NoteEvent, SongHeader } from "@/music/types";
+
+/** Wait this long after the last knob release before asking the AI to rewrite. */
+export const REWRITE_DEBOUNCE_MS = 600;
+/** Leave this much time (seconds) for the rewrite to arrive before its first bar plays. */
+const REWRITE_LEAD_SEC = 1.5;
+const CONTINUE_BARS = 8;
 
 /** What the session needs from the audio engine (AudioEngine implements it). */
 export interface PlaybackEngine {
-  play(timeline: Timeline, header: SongHeader): void;
+  play(timeline: Timeline, header: SongHeader, fromBeat?: number): void;
   stop(): void;
   nowBeat(): number;
   bpm(): number;
+  isPlaying(): boolean;
+  setBars(bars: number): void;
 }
 
 export type ComposeFn = (req: ComposeRequest, signal: AbortSignal) => AsyncIterable<string>;
@@ -51,7 +60,15 @@ export class SongSession {
   /** Bumped on every observable change (for useSyncExternalStore). */
   version = 0;
 
+  /** A rewrite or continuation failed; the song keeps playing. */
+  notice?: SessionError;
+
   private composeAbort: AbortController | null = null;
+  private followUpAbort: AbortController | null = null;
+  private followUpCancel: (() => void) | null = null;
+  private rewriteTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingRewrite = false;
+  private latestRewrite = "";
   private listeners = new Set<() => void>();
 
   constructor(private deps: Deps) {}
@@ -67,6 +84,10 @@ export class SongSession {
 
   async compose(prompt: string): Promise<void> {
     this.composeAbort?.abort();
+    this.cancelFollowUp();
+    this.pendingRewrite = false;
+    this.latestRewrite = "";
+    this.notice = undefined;
     const controller = new AbortController();
     this.composeAbort = controller;
     const { timeline, engine, compose } = this.deps;
@@ -118,15 +139,155 @@ export class SongSession {
       this.error = toSessionError(err);
     } finally {
       if (this.composeAbort === controller) this.composeAbort = null;
-      if (!controller.signal.aborted) this.changed();
+      if (!controller.signal.aborted) {
+        this.changed();
+        if (this.pendingRewrite && this.state === "playing") this.rewrite();
+      }
     }
   }
 
-  /** AI rewrite of upcoming bars after a knob release (Task 10). */
-  rewrite(): void {}
+  /** A knob was released: after a quiet 600 ms, ask the AI to rewrite the upcoming bars. */
+  rewrite(): void {
+    if (this.state === "streaming") {
+      this.pendingRewrite = true;
+      return;
+    }
+    if (this.state !== "playing") return;
+    this.pendingRewrite = false;
+    if (this.rewriteTimer) clearTimeout(this.rewriteTimer);
+    this.rewriteTimer = setTimeout(() => {
+      this.rewriteTimer = null;
+      void this.runRewrite();
+    }, REWRITE_DEBOUNCE_MS);
+  }
 
-  /** Ask for 8 more bars (Task 10). */
-  continue(): void {}
+  /** Ask the AI for 8 more bars with the same knobs. */
+  continue(): void {
+    if (this.state !== "playing" || !this.header) return;
+    void this.runContinue();
+  }
+
+  private knobValues() {
+    return useKnobStore.getState().knobs.map((k) => ({ label: k.label, value: k.value }));
+  }
+
+  private cancelFollowUp(): void {
+    if (this.rewriteTimer) clearTimeout(this.rewriteTimer);
+    this.rewriteTimer = null;
+    this.followUpAbort?.abort();
+    this.followUpAbort = null;
+    this.followUpCancel?.();
+    this.followUpCancel = null;
+  }
+
+  /**
+   * Stream a rewrite or continuation program. `onEvents` receives each event
+   * once, limited to [fromBar, toBar]. Resolves to the full text, or null when
+   * aborted or failed (failures land in `notice`; the music keeps playing).
+   */
+  private async streamFollowUp(
+    mode: "rewrite" | "continue",
+    fromBar: number,
+    toBar: number,
+    onEvents: (events: NoteEvent[], program: ReturnType<typeof parseProgram>) => void,
+  ): Promise<string | null> {
+    const controller = new AbortController();
+    this.followUpAbort = controller;
+    const seen = new Set<string>();
+    let text = "";
+    const absorb = (done: boolean) => {
+      const program = parseProgram(text, done);
+      const fresh = expandAll(program).filter((e) => {
+        const bar = barOf(e.startBeat);
+        if (bar < fromBar || bar > toBar || seen.has(e.id)) return false;
+        seen.add(e.id);
+        return true;
+      });
+      onEvents(fresh, program);
+    };
+    try {
+      const request = {
+        mode,
+        prompt: this.prompt,
+        context: this.latestRewrite ? `${this.source}\n${this.latestRewrite}` : this.source,
+        knobs: this.knobValues(),
+        fromBar,
+        toBar,
+      };
+      for await (const chunk of this.deps.compose(request, controller.signal)) {
+        if (controller.signal.aborted) return null;
+        text += chunk;
+        absorb(false);
+      }
+      if (controller.signal.aborted) return null;
+      absorb(true);
+      return text;
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        this.notice = toSessionError(err);
+        this.changed();
+      }
+      return null;
+    } finally {
+      if (this.followUpAbort === controller) this.followUpAbort = null;
+    }
+  }
+
+  private async runRewrite(): Promise<void> {
+    const { timeline, engine } = this.deps;
+    if (!this.header) return;
+    this.cancelFollowUp();
+    const leadBeats = (REWRITE_LEAD_SEC * engine.bpm()) / 60;
+    const fromBar = barOf(engine.nowBeat() + leadBeats) + 1;
+    const toBar = this.header.bars;
+    if (fromBar > toBar) return;
+
+    const rewrite = timeline.beginRewrite(fromBar);
+    this.followUpCancel = () => rewrite.abort();
+    this.notice = undefined;
+    const text = await this.streamFollowUp("rewrite", fromBar, toBar, (events) => rewrite.add(events));
+    if (text === null) {
+      rewrite.abort();
+      return;
+    }
+    rewrite.commit();
+    this.followUpCancel = null;
+    this.latestRewrite = text;
+    this.changed();
+  }
+
+  private async runContinue(): Promise<void> {
+    const { timeline, engine } = this.deps;
+    if (!this.header) return;
+    this.cancelFollowUp();
+    const fromBar = this.header.bars + 1;
+    const toBar = this.header.bars + CONTINUE_BARS;
+    const resumeBeat = (fromBar - 1) * BEATS_PER_BAR;
+    const wasPlaying = engine.isPlaying();
+    let grown = false;
+    let resumed = wasPlaying;
+    this.notice = undefined;
+
+    const text = await this.streamFollowUp("continue", fromBar, toBar, (events, program) => {
+      if (events.length && !grown && this.header) {
+        grown = true;
+        this.header = { ...this.header, bars: toBar };
+        engine.setBars(toBar);
+        this.changed();
+      }
+      timeline.add(events);
+      timeline.markStreamPosition(Math.max(latestBar(program), fromBar), false);
+      if (!resumed && this.header && timeline.completeThroughBar >= fromBar) {
+        resumed = true;
+        engine.play(timeline, this.header, resumeBeat);
+      }
+    });
+    timeline.markStreamPosition(0, true);
+    if (text === null) return;
+    if (!resumed && grown && this.header) engine.play(timeline, this.header, resumeBeat);
+    this.latestRewrite = this.latestRewrite ? `${this.latestRewrite}\n${text}` : text;
+    this.changed();
+  }
 
   private changed(): void {
     this.version++;

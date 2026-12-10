@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sadExample } from "@/lang/fixtures/sad";
 import { latestBar, parseProgram } from "@/lang/parse";
 import type { ComposeRequest } from "@/lang/prompt";
@@ -13,7 +13,14 @@ function chunked(text: string, n: number): string[] {
 }
 
 function fakeEngine() {
-  return { play: vi.fn(), stop: vi.fn(), nowBeat: vi.fn(() => 0), bpm: vi.fn(() => 70) } satisfies PlaybackEngine;
+  return {
+    play: vi.fn(),
+    stop: vi.fn(),
+    nowBeat: vi.fn(() => 0),
+    bpm: vi.fn(() => 70),
+    isPlaying: vi.fn(() => true),
+    setBars: vi.fn(),
+  } satisfies PlaybackEngine;
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -87,5 +94,113 @@ describe("SongSession.compose", () => {
     await session.compose("sad");
     expect(session.state).toBe("error");
     expect(session.error).toMatchObject({ code: "quota" });
+  });
+});
+
+function program(lines: string[]): string {
+  return `root = Song("Empty Rooms", 70, "A", "minor", 8, [], [\n${lines.map((l) => `  ${l},`).join("\n")}\n])\n`;
+}
+
+describe("SongSession.rewrite and continue", () => {
+  let calls: { req: ComposeRequest; signal: AbortSignal }[];
+  let replies: string[][];
+  let gate: Promise<void>;
+  let engine: ReturnType<typeof fakeEngine>;
+  let timeline: Timeline;
+  let session: SongSession;
+
+  async function* compose(req: ComposeRequest, signal: AbortSignal) {
+    calls.push({ req, signal });
+    if (req.mode === "new") {
+      yield sadExample;
+      return;
+    }
+    const chunks = replies.shift() ?? [];
+    for (let i = 0; i < chunks.length; i++) {
+      if (i === chunks.length - 1) await gate;
+      if (signal.aborted) return;
+      yield chunks[i];
+    }
+  }
+
+  beforeEach(async () => {
+    vi.useRealTimers();
+    calls = [];
+    replies = [];
+    gate = Promise.resolve();
+    engine = fakeEngine();
+    timeline = new Timeline();
+    session = new SongSession({ timeline, engine, compose });
+    await session.compose("sad");
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("debounces releases: one rewrite, 600 ms after the last release", async () => {
+    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(300);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(599);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toHaveLength(2);
+    const req = calls[1].req;
+    expect(req).toMatchObject({ mode: "rewrite", prompt: "sad", fromBar: 2, toBar: 8 });
+    expect(req.knobs).toEqual([
+      { label: "loneliness", value: 40 },
+      { label: "let it resolve hopefully", value: 0 },
+    ]);
+    expect(req.context).toContain("Empty Rooms");
+  });
+
+  it("swaps rewritten bars in once the stream is done", async () => {
+    replies.push([program(['Note("piano", "C6", 5, 1, 1)', 'Note("piano", "D6", 6, 1, 1)'])]);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    const bar5 = timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi);
+    expect(bar5).toEqual([84]);
+    expect(timeline.window(16, 20).some((e) => e.instrument === "guitar")).toBe(true); // chords untouched
+  });
+
+  it("aborts an in-flight rewrite on a new release and keeps unswapped bars", async () => {
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    replies.push([program(['Note("piano", "C6", 5, 1, 1)']).slice(0, -3), "\n])\n"]);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls).toHaveLength(2);
+    const before = timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi);
+
+    replies.push([program(['Note("piano", "E6", 7, 1, 1)'])]);
+    gate = Promise.resolve();
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls[1].signal.aborted).toBe(true);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi)).toEqual(before);
+    expect(calls[2].req.context).toContain("Empty Rooms");
+  });
+
+  it("ignores rewrite events before fromBar", async () => {
+    replies.push([program(['Note("piano", "C7", 1, 1, 1)', 'Note("piano", "C6", 5, 1, 1)'])]);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(timeline.all().some((e) => e.midi === 96)).toBe(false);
+    expect(timeline.all().some((e) => e.midi === 84)).toBe(true);
+  });
+
+  it("keeps going for 8 more bars", async () => {
+    replies.push([program(['Chord("Am", 9, 1, 4)', 'Note("piano", "A4", 10, 1, 2)', 'Note("bass", "A2", 16, 1, 4)'])]);
+    session.continue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls[1].req).toMatchObject({ mode: "continue", fromBar: 9, toBar: 16 });
+    expect(timeline.window(32, 64).length).toBeGreaterThan(0);
+    expect(session.header?.bars).toBe(16);
+    expect(timeline.completeThroughBar).toBe(Infinity);
   });
 });

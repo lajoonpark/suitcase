@@ -15,7 +15,8 @@ import styles from "./suitcase.module.css";
 function statusText(session: SongSession, ended: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
   if (session.state === "error") return session.error?.message ?? "Something went wrong.";
-  if (session.state === "playing") return ended ? "That's the song. Turn a knob or keep going." : "Playing";
+  if (session.notice) return `${session.notice.message} The current take keeps playing.`;
+  if (session.state === "playing") return ended ? "That's the song. Turn a knob, play it again, or keep going." : "Playing";
   return "";
 }
 
@@ -51,7 +52,21 @@ export function SuitcaseApp() {
     void session.compose(p);
   };
 
+  const playAgain = () => {
+    if (!session.header) return;
+    setEnded(false);
+    void engine.start();
+    engine.play(timeline, session.header, 0);
+  };
+
+  const keepGoing = () => {
+    setEnded(false);
+    void engine.start();
+    session.continue();
+  };
+
   const hasSong = session.state !== "idle";
+  const canExtend = session.state === "playing";
   const status = statusText(session, ended);
 
   return (
@@ -82,12 +97,25 @@ export function SuitcaseApp() {
               </ul>
             </div>
           )}
-          <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || undefined}>
+          <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || !!session.notice || undefined}>
             {status}
           </p>
         </section>
 
-        <KnobPanel source={session.source} streaming={session.state === "streaming"} />
+        <KnobPanel source={session.source} streaming={session.state === "streaming"}>
+          {canExtend && (
+            <div className={styles.actions}>
+              {ended && (
+                <button type="button" className={styles.secondaryButton} onClick={playAgain}>
+                  Play again
+                </button>
+              )}
+              <button type="button" className={styles.secondaryButton} onClick={keepGoing}>
+                Keep going
+              </button>
+            </div>
+          )}
+        </KnobPanel>
       </main>
     </div>
   );
