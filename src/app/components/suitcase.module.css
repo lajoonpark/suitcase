@@ -319,3 +319,19 @@
 .dialogActions .secondaryButton {
   flex: 0 0 auto;
 }
+
+.export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export .composeButton {
+  width: 100%;
+}
+
+.exportHint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-faint);
+}

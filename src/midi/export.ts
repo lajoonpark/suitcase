@@ -1,0 +1,51 @@
+import { Midi } from "@tonejs/midi";
+import { keepAtDensity } from "@/levers/levers";
+import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
+
+const TRACKS: { instrument: Instrument; name: string; channel: number }[] = [
+  { instrument: "piano", name: "Piano", channel: 0 },
+  { instrument: "guitar", name: "Guitar", channel: 1 },
+  { instrument: "bass", name: "Bass", channel: 2 },
+  { instrument: "drums", name: "Drums", channel: 9 }, // GM percussion: channel 10
+];
+
+/**
+ * One .mid file with a track per instrument, matching what you hear: tempo and
+ * loudness follow the knobs; reverb and brightness have no MIDI equivalent.
+ */
+export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixState): Uint8Array {
+  const midi = new Midi();
+  const ppq = midi.header.ppq;
+  midi.header.name = header.title;
+  midi.header.setTempo(header.bpm * mix.tempoScale);
+  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [4, 4] });
+  // @tonejs/midi 2.x writes key signatures out of the valid -7..7 range, so the key goes in as text.
+  midi.header.meta.push({ ticks: 0, type: "text", text: `Key: ${header.key} ${header.scale}` });
+
+  const gain = 10 ** (mix.gainDb / 20);
+  const playable = events.filter((e) => !e.filler && keepAtDensity(e, mix.density));
+  for (const { instrument, name, channel } of TRACKS) {
+    const notes = playable.filter((e) => e.instrument === instrument).sort((a, b) => a.startBeat - b.startBeat);
+    if (!notes.length) continue;
+    const track = midi.addTrack();
+    track.name = name;
+    track.channel = channel;
+    for (const e of notes) {
+      track.addNote({
+        midi: e.midi,
+        ticks: Math.round(e.startBeat * ppq),
+        durationTicks: Math.max(1, Math.round(e.lengthBeats * ppq)),
+        velocity: Math.min(1, e.velocity * gain),
+      });
+    }
+  }
+  return midi.toArray();
+}
+
+export function midiFileName(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `suitcase-${slug || "song"}.mid`;
+}

@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
 import { useKnobStore } from "@/levers/knobStore";
 import { applyLevers } from "@/levers/levers";
+import { exportMidi, midiFileName } from "@/midi/export";
 import { Timeline } from "@/music/timeline";
 import { SongSession } from "@/song/session";
 import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
 import type { SessionError } from "@/song/session";
 import { Stage } from "@/view/Stage";
 import { ByokDialog } from "./ByokDialog";
+import { ExportButton } from "./ExportButton";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import styles from "./suitcase.module.css";
@@ -85,6 +87,12 @@ export function SuitcaseApp() {
     else if (session.notice) session.rewrite();
   };
 
+  const midiFile = () => {
+    if (!session.header) return null;
+    const mix = applyLevers(useKnobStore.getState().knobs);
+    return { bytes: exportMidi(timeline.all(), session.header, mix), name: midiFileName(session.header.title) };
+  };
+
   const hasSong = session.state !== "idle";
   const canExtend = session.state === "playing";
   const status = statusText(session, ended);
@@ -138,6 +146,7 @@ export function SuitcaseApp() {
               </button>
             </div>
           )}
+          {canExtend && <ExportButton getFile={midiFile} />}
         </KnobPanel>
       </main>
 
