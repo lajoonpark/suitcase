@@ -1,6 +1,7 @@
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import type { ChatMessage } from "@/server/openrouter";
+import { planFor } from "./form";
 import spec from "./openui.spec.json";
 
 /** Opening a song, writing its next bars while it plays, or bringing it to a close. */
@@ -79,6 +80,7 @@ const RULES = [
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",
   "Bar 1 of the song is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
   "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests. Pick up where the last bar left off.",
+  "This song may play for a long time, so it must keep moving. A chord progression or a melody figure goes round twice in a row at most; compare with the chords and tune just played, then change it. Do not start every section on the home chord.",
   "Bass: between E1 and G3, mostly roots and fifths on strong beats.",
   'Chord symbols use these qualities only: "", m, 7, maj7, m7, dim, aug, sus2, sus4, add9, 5, 6, m6, 9, m9 (e.g. "Am7", "Fmaj7").',
   'DrumPattern steps are 16 characters: "x" hit, "X" accent, "." rest. Leave drums out entirely if the mood wants silence.',
@@ -116,21 +118,6 @@ function knobLines(knobs: ComposeRequest["knobs"]): string {
   return knobs.map((k) => `- ${k.label}: ${Math.round(k.value)}/100`).join("\n");
 }
 
-const PHRASE_BARS = 8;
-/** The song goes round this form for as long as it plays: A A B A. */
-const FORM = [
-  "State and develop the opening idea.",
-  "Play the opening idea again, varied: same chords or close to them, a melody that answers the first one.",
-  "Contrast: leave the opening idea for different chords and a melody in another register or rhythm.",
-  "Bring the opening idea back, fuller than before.",
-];
-
-function placeInSong(fromBar: number, toBar: number): string {
-  const phrase = Math.floor((fromBar - 1) / PHRASE_BARS) % FORM.length;
-  const closes = toBar % PHRASE_BARS === 0;
-  return closes ? `${FORM[phrase]} Close the phrase in bar ${toBar}, with a small drum fill into what comes next.` : FORM[phrase];
-}
-
 function userMessage(req: ComposeRequest): string {
   if (req.mode === "new") {
     return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only. You will be asked for the next bars while these play.`;
@@ -141,10 +128,10 @@ function userMessage(req: ComposeRequest): string {
   const task =
     req.mode === "ending"
       ? `These are the last bars of the song. Write bars ${from}..${to} as its ending: slow the movement down, resolve to the home chord, and let the final chord and notes ring through the last bar.`
-      : `Write bars ${from}..${to}, following straight on from the last bar. ${placeInSong(from, to)}`;
+      : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
   return [
     `The listener's prompt: "${req.prompt}"`,
-    `The song so far (older bars left out):\n${req.context ?? ""}`,
+    `The song so far:\n${req.context ?? ""}`,
     `The controls right now (0 = not at all, 100 = as much as possible). Let the new bars follow them:\n${knobLines(req.knobs)}`,
     ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
     task,

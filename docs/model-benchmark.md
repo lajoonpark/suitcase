@@ -38,3 +38,15 @@ Routing, 12 requests each, without that host:
 | fastest, price capped | 2.2 s | 2.6 s | 2.6 s | $0.0005 |
 | lowest latency, price capped | 2.4 s | 2.8 s | 3.0 s | $0.0003 |
 | OpenRouter's default, price capped | 2.2 s | 2.9 s | 8.9 s | $0.0002 |
+
+## Keeping a long song from looping
+
+`bench-live.ts` also prints how often two bars in a row have the same chords, or the same tune, as two of the eight bars before them. Before: songs logged from the app, when the model was shown its last 8 bars in full. After: two songs from the script, with the plan and the short memory (`src/lang/form.ts`, `src/lang/memory.ts`).
+
+| | song | bars | same chords | same tune |
+|---|---|---|---|---|
+| before | Quick Joy, 132 BPM | 35 | 59% | 12% |
+| before | Frantic Punk Sprint, 190 BPM | 48 | 47% | 33% |
+| before | A Coat With No One In It, 62 BPM | 38 | 29% | 9% |
+| after | Quick Joy, 152 BPM | 34 | 6% | 0% |
+| after | Rain On An Empty Platform, 62 BPM | 26 | 4% | 0% |

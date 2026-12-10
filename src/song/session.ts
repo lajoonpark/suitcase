@@ -1,4 +1,5 @@
 import { formatBars } from "@/lang/format";
+import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
 import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
@@ -20,10 +21,6 @@ const TOO_LATE_SEC = 0.5;
 const POLL_MS = 100;
 const RETRY_MS = 800;
 const MAX_TRIES = 3;
-/** The model is reminded of the song's first bars and its most recent ones. */
-const OPENING_MEMORY = 4;
-const RECENT_MEMORY = 8;
-const MEMORY_CHARS = 12_000;
 const ENDING_BARS = 2;
 
 /** Failures that asking again won't fix. */
@@ -448,7 +445,7 @@ export class SongSession {
         mode,
         prompt: this.prompt,
         direction: this.direction,
-        context: this.memory(fromBar),
+        context: songMemory(this.header!, this.written, fromBar, toBar),
         knobs: knobs.map((k) => ({ label: k.label, value: k.percent })),
         fromBar,
         toBar,
@@ -511,25 +508,6 @@ export class SongSession {
 
   private remember(program: ParsedProgram, fromBar: number, toBar: number): void {
     for (const [bar, lines] of formatBars(program, fromBar, toBar)) this.written.set(bar, lines);
-  }
-
-  /** How the song began and what led up to `fromBar`. When it doesn't all fit, the latest bars win. */
-  private memory(fromBar: number): string {
-    const { title, bpm, key, scale } = this.header!;
-    const head = `Song: ${JSON.stringify(title)}, ${bpm} BPM, ${key} ${scale}`;
-    let room = MEMORY_CHARS - head.length;
-    const kept: [number, string][] = [];
-    const keep = (bar: number) => {
-      const text = `\n${(this.written.get(bar) ?? []).join("\n")}`;
-      if (text.length > room) return false;
-      room -= text.length;
-      kept.push([bar, text]);
-      return true;
-    };
-    const firstRecent = Math.max(1, fromBar - RECENT_MEMORY);
-    for (let bar = fromBar - 1; bar >= firstRecent; bar--) if (!keep(bar)) break;
-    for (let bar = 1; bar <= OPENING_MEMORY && bar < firstRecent; bar++) if (!keep(bar)) break;
-    return head + kept.sort(([a], [b]) => a - b).map(([, text]) => text).join("");
   }
 
   private knobValues() {

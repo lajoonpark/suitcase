@@ -55,9 +55,8 @@ describe("buildMessages", () => {
   it("gives the song a shape: an idea, the idea again, a contrast, the idea back", () => {
     const at = (fromBar: number) => userText({ ...section, fromBar, toBar: fromBar + 1 });
     expect(at(3)).toMatch(/opening idea/i);
-    expect(at(17)).toMatch(/contrast/i);
-    expect(at(25)).toMatch(/bring the opening idea back/i);
-    expect(at(49)).toMatch(/contrast/i); // and round again
+    expect(at(9)).toMatch(/contrast/i);
+    expect(at(17)).toMatch(/bring the opening idea back/i);
     expect(at(7)).toMatch(/close the phrase/i);
     expect(at(5)).not.toMatch(/close the phrase/i);
   });

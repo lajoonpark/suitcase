@@ -6,15 +6,19 @@
  *   npx tsx scripts/bench-live.ts [model]
  *
  * Reads OPENROUTER_API_KEY from the environment (never printed). SHOW=1 also
- * prints some of what the model wrote.
+ * prints some of what the model wrote. SONGS, SECTIONS and SECTION_BARS change
+ * how much is written; at 2 bars a section, 8 sections make an 18-bar song.
  */
 import { formatBars } from "../src/lang/format";
+import { songMemory } from "../src/lang/memory";
 import { parseProgram, streamBar } from "../src/lang/parse";
 import { buildMessages, OPENING_BARS, type ComposeRequest } from "../src/lang/prompt";
 import { DEFAULT_MODEL, streamCompletion } from "../src/server/openrouter";
 
 const PROMPTS = ["a sad, lonely melody that will make me sad", "an upbeat chase scene", "quick joy"];
-const SECTIONS = 8;
+const SONGS = Number(process.env.SONGS ?? PROMPTS.length);
+const SECTIONS = Number(process.env.SECTIONS ?? 8);
+const SECTION_BARS = Number(process.env.SECTION_BARS ?? 2);
 
 async function write(apiKey: string, model: string, req: ComposeRequest) {
   const t0 = performance.now();
@@ -51,13 +55,29 @@ function describe(r: Written, from: number, to: number, barSec: number): string 
   ].join(" | ");
 }
 
+/** How often two bars in a row have the same chords, or the same tune, as two of the eight bars before them. */
+function repeats(bars: Map<number, string[]>): string {
+  const names = (bar: number, start: RegExp) => (bars.get(bar) ?? []).flatMap((l) => start.exec(l)?.[1] ?? []).join(" ");
+  const share = (start: RegExp) => {
+    const pair = (bar: number) => `${names(bar, start)} | ${names(bar + 1, start)}`;
+    let same = 0;
+    let all = 0;
+    for (let bar = 3; bar < bars.size; bar++) {
+      all++;
+      if (Array.from({ length: Math.min(8, bar - 1) }, (_, i) => bar - 1 - i).some((b) => pair(b) === pair(bar))) same++;
+    }
+    return `${Math.round((100 * same) / all)}%`;
+  };
+  return `chords ${share(/^Chord\("([^"]+)"/)}, tune ${share(/^Note\("piano", "([^"]+)"/)}`;
+}
+
 async function main() {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is not set");
   const model = process.argv[2] ?? DEFAULT_MODEL;
   const totals: number[] = [];
   let spent = 0;
-  for (const prompt of PROMPTS) {
+  for (const prompt of PROMPTS.slice(0, SONGS)) {
     const opening = await write(apiKey, model, { mode: "new", prompt });
     totals.push(opening.total);
     spent += opening.cost;
@@ -72,16 +92,15 @@ async function main() {
     if (process.env.SHOW) console.log(opening.text);
     const bars = formatBars(opening.program, 1, OPENING_BARS);
     for (let i = 0; i < SECTIONS; i++) {
-      const from = OPENING_BARS + 1 + i * 2;
-      const to = from + 1;
+      const from = OPENING_BARS + 1 + i * SECTION_BARS;
+      const to = from + SECTION_BARS - 1;
       const ending = i === SECTIONS - 1;
-      const context = [...bars].filter(([bar]) => bar <= 4 || bar >= from - 8).flatMap(([, lines]) => lines);
       const section = await write(apiKey, model, {
         mode: ending ? "ending" : "next",
         prompt,
-        direction: i === 4 ? "now make it hopeful" : undefined,
+        direction: i >= SECTIONS / 2 ? "now make it hopeful" : undefined,
         knobs: knobs.map((k) => ({ label: k.label, value: k.kind === "toggle" ? k.value * 100 : k.value })),
-        context: context.join("\n"),
+        context: songMemory(header, bars, from, to),
         fromBar: from,
         toBar: to,
       });
@@ -91,6 +110,7 @@ async function main() {
       if (process.env.SHOW && (i === 0 || ending)) console.log(section.text);
       for (const [bar, lines] of formatBars(section.program, from, to)) bars.set(bar, lines);
     }
+    console.log(`repeats: ${repeats(bars)}`);
   }
   totals.sort((a, b) => a - b);
   const at = (q: number) => Math.round(totals[Math.min(totals.length - 1, Math.floor(totals.length * q))]);

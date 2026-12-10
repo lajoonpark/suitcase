@@ -239,7 +239,11 @@ describe("writing while it plays", () => {
     expect(b.timeline.completeThroughBar).not.toBe(Infinity);
     // what the model is told about the song stays small
     expect(b.calls.at(-1)!.req.context!.length).toBeLessThan(5000);
-    expect(b.calls.at(-1)!.req.context).toContain('Chord("Am", 1, 1, 4)');
+    // and it is reminded of the opening when that is due back
+    const at17 = b.calls.find((c) => c.req.fromBar === 17)!.req.context;
+    expect(at17).toContain('Chord("Am", 1, 1, 4)');
+    expect(at17).toContain('Chord("Am", 16, 1, 4)');
+    expect(at17).not.toContain('Chord("Am", 9, 1, 4)');
   });
 
   it("keeps what it tells the model within bounds for a very busy song", async () => {
