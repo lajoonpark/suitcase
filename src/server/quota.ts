@@ -1,0 +1,98 @@
+import { createHash, randomUUID } from "node:crypto";
+
+export const LIMITS = { song: 3, rewrite: 15 } as const;
+export type QuotaKind = keyof typeof LIMITS;
+
+const COOKIE = "sc_vid";
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+const TTL_SECONDS = 60 * 60 * 24 * 2;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The Redis commands the quota needs (Upstash's client satisfies this). */
+export interface QuotaRedis {
+  get<T = unknown>(key: string): Promise<T | null>;
+  incr(key: string): Promise<number>;
+  incrbyfloat(key: string, by: number): Promise<number | string>;
+  expire(key: string, seconds: number): Promise<unknown>;
+}
+
+export interface VisitorKeys {
+  cookieId: string;
+  ipHash: string;
+  /** Set-Cookie value when the visitor had no id yet. */
+  setCookie?: string;
+}
+
+export function visitorKeys(req: Request): VisitorKeys {
+  const cookies = req.headers.get("cookie") ?? "";
+  const existing = cookies
+    .split(";")
+    .map((c) => c.trim().split("="))
+    .find(([name]) => name === COOKIE)?.[1];
+  const cookieId = existing && UUID_RE.test(existing) ? existing : randomUUID();
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown";
+  const ipHash = createHash("sha256").update(ip).digest("hex");
+  const setCookie =
+    cookieId === existing ? undefined : `${COOKIE}=${cookieId}; Path=/; Max-Age=${COOKIE_MAX_AGE}; HttpOnly; Secure; SameSite=Lax`;
+  return { cookieId, ipHash, setCookie };
+}
+
+/** UTC date, the quota's "day". */
+export function todayKey(now = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+const quotaKey = (today: string, id: string, kind: QuotaKind) => `quota:${today}:${id}:${kind}`;
+
+/**
+ * Count one free request against both the cookie and the IP. Denied (without
+ * counting) when either is already at the day's limit.
+ */
+export async function checkAndConsume(
+  redis: QuotaRedis,
+  keys: Pick<VisitorKeys, "cookieId" | "ipHash">,
+  kind: QuotaKind,
+  today: string,
+): Promise<{ ok: boolean; remaining: number }> {
+  const limit = LIMITS[kind];
+  const ids = [`c:${keys.cookieId}`, `ip:${keys.ipHash}`];
+  const counts = await Promise.all(ids.map((id) => redis.get<number | string>(quotaKey(today, id, kind))));
+  if (counts.some((c) => Number(c ?? 0) >= limit)) return { ok: false, remaining: 0 };
+  const next = await Promise.all(
+    ids.map(async (id) => {
+      const key = quotaKey(today, id, kind);
+      const n = await redis.incr(key);
+      await redis.expire(key, TTL_SECONDS);
+      return n;
+    }),
+  );
+  return { ok: true, remaining: Math.max(0, limit - Math.max(...next)) };
+}
+
+export function dailyCapUsd(): number {
+  const cap = Number(process.env.FREE_TIER_DAILY_USD ?? 5);
+  return Number.isFinite(cap) && cap >= 0 ? cap : 5;
+}
+
+export async function freeTierOpen(redis: QuotaRedis, today: string, capUsd = dailyCapUsd()): Promise<boolean> {
+  const spent = Number((await redis.get<number | string>(`spend:${today}`)) ?? 0);
+  return spent < capUsd;
+}
+
+export async function recordSpend(redis: QuotaRedis, today: string, usd: number): Promise<void> {
+  if (!(usd > 0)) return;
+  await redis.incrbyfloat(`spend:${today}`, usd);
+  await redis.expire(`spend:${today}`, TTL_SECONDS);
+}
+
+let client: QuotaRedis | null = null;
+
+/** Upstash Redis from env, or null when it is not configured. */
+export async function getRedis(): Promise<QuotaRedis | null> {
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
+  if (!client) {
+    const { Redis } = await import("@upstash/redis");
+    client = Redis.fromEnv() as unknown as QuotaRedis;
+  }
+  return client;
+}

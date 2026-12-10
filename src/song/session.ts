@@ -60,8 +60,10 @@ export class SongSession {
   /** Bumped on every observable change (for useSyncExternalStore). */
   version = 0;
 
-  /** A rewrite or continuation failed; the song keeps playing. */
+  /** A request failed but the current song keeps playing. */
   notice?: SessionError;
+  /** The prompt of a compose that failed, to retry after a key is added. */
+  retryPrompt: string | null = null;
 
   private composeAbort: AbortController | null = null;
   private followUpAbort: AbortController | null = null;
@@ -82,28 +84,39 @@ export class SongSession {
 
   getVersion = (): number => this.version;
 
+  /**
+   * Compose a new song. The current song keeps playing until the first chunk
+   * of the new one arrives, so a refused request (quota, bad key, outage)
+   * leaves it untouched.
+   */
   async compose(prompt: string): Promise<void> {
     this.composeAbort?.abort();
     this.cancelFollowUp();
     this.pendingRewrite = false;
-    this.latestRewrite = "";
-    this.notice = undefined;
     const controller = new AbortController();
     this.composeAbort = controller;
     const { timeline, engine, compose } = this.deps;
+    const previousState = this.header ? this.state : null;
 
-    engine.stop();
-    timeline.clear();
-    useKnobStore.getState().setKnobs([]);
-    this.prompt = prompt;
-    this.source = "";
-    this.header = null;
     this.error = undefined;
+    this.notice = undefined;
     this.state = "streaming";
     this.changed();
 
+    let started = false;
     let playing = false;
     let knobsFinal = false;
+    const begin = () => {
+      started = true;
+      engine.stop();
+      timeline.clear();
+      useKnobStore.getState().setKnobs([]);
+      this.prompt = prompt;
+      this.source = "";
+      this.header = null;
+      this.latestRewrite = "";
+      this.retryPrompt = null;
+    };
     const absorb = (done: boolean) => {
       const program = parseProgram(this.source, done);
       if (program.header && !this.header) this.header = program.header;
@@ -123,20 +136,29 @@ export class SongSession {
     try {
       for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
         if (controller.signal.aborted) return;
+        if (!started) begin();
         this.source += chunk;
         absorb(false);
         this.changed();
       }
       if (controller.signal.aborted) return;
+      if (!started) begin();
       absorb(true);
       this.state = this.header && playing ? "playing" : "error";
       if (this.state === "error") {
         this.error = { status: 0, code: "empty", message: "The model did not write a song. Try again." };
+        this.retryPrompt = prompt;
       }
     } catch (err) {
       if (controller.signal.aborted) return;
-      this.state = "error";
-      this.error = toSessionError(err);
+      this.retryPrompt = prompt;
+      if (!started && previousState) {
+        this.state = previousState;
+        this.notice = toSessionError(err);
+      } else {
+        this.state = "error";
+        this.error = toSessionError(err);
+      }
     } finally {
       if (this.composeAbort === controller) this.composeAbort = null;
       if (!controller.signal.aborted) {

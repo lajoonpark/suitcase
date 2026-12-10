@@ -6,8 +6,10 @@ import { useKnobStore } from "@/levers/knobStore";
 import { applyLevers } from "@/levers/levers";
 import { Timeline } from "@/music/timeline";
 import { SongSession } from "@/song/session";
-import { composeStream } from "@/song/stream";
+import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
+import type { SessionError } from "@/song/session";
 import { Stage } from "@/view/Stage";
+import { ByokDialog } from "./ByokDialog";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import styles from "./suitcase.module.css";
@@ -23,10 +25,12 @@ function statusText(session: SongSession, ended: boolean): string {
 export function SuitcaseApp() {
   const [prompt, setPrompt] = useState("");
   const [ended, setEnded] = useState(false);
+  const [dismissed, setDismissed] = useState<SessionError | null>(null);
+  const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const { timeline, engine, session } = useMemo(() => {
     const timeline = new Timeline();
     const engine = new AudioEngine();
-    const session = new SongSession({ timeline, engine, compose: composeStream });
+    const session = new SongSession({ timeline, engine, compose: composeWithKey });
     return { timeline, engine, session };
   }, []);
   useSyncExternalStore(session.subscribe, session.getVersion, () => 0);
@@ -65,6 +69,22 @@ export function SuitcaseApp() {
     session.continue();
   };
 
+  // Open the key dialog when the free tier says no or a key was rejected.
+  const problem = session.state === "error" ? session.error : session.notice;
+  const needsKey = !!problem && NEEDS_KEY_CODES.has(problem.code) && dismissed !== problem;
+  const keyDialogOpen = needsKey || manualKeyDialog;
+
+  const closeKeyDialog = () => {
+    setManualKeyDialog(false);
+    if (problem) setDismissed(problem);
+  };
+
+  const keySaved = () => {
+    closeKeyDialog();
+    if (session.retryPrompt) compose(session.retryPrompt);
+    else if (session.notice) session.rewrite();
+  };
+
   const hasSong = session.state !== "idle";
   const canExtend = session.state === "playing";
   const status = statusText(session, ended);
@@ -77,6 +97,9 @@ export function SuitcaseApp() {
           <span className={styles.tagline}>a band in your suitcase</span>
         </div>
         <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} hasSong={hasSong} />
+        <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
+          Your key
+        </button>
       </header>
 
       <main className={styles.main}>
@@ -117,6 +140,14 @@ export function SuitcaseApp() {
           )}
         </KnobPanel>
       </main>
+
+      <ByokDialog
+        open={keyDialogOpen}
+        reason={needsKey && problem?.code !== "bad_key" ? problem!.message : null}
+        badKey={needsKey && problem?.code === "bad_key"}
+        onClose={closeKeyDialog}
+        onSaved={keySaved}
+      />
     </div>
   );
 }

@@ -101,6 +101,29 @@ function program(lines: string[]): string {
   return `root = Song("Empty Rooms", 70, "A", "minor", 8, [], [\n${lines.map((l) => `  ${l},`).join("\n")}\n])\n`;
 }
 
+describe("SongSession.compose failures", () => {
+  it("keeps the current song playing when a new compose is refused", async () => {
+    let refuse = false;
+    async function* compose() {
+      if (refuse) throw Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" });
+      yield sadExample;
+    }
+    const engine = fakeEngine();
+    const timeline = new Timeline();
+    const session = new SongSession({ timeline, engine, compose });
+    await session.compose("sad");
+    const events = timeline.all().length;
+    refuse = true;
+    await session.compose("happy");
+    expect(engine.stop).toHaveBeenCalledTimes(1); // only the first compose's reset
+    expect(timeline.all()).toHaveLength(events);
+    expect(session.state).toBe("playing");
+    expect(session.header?.title).toBe("Empty Rooms");
+    expect(session.notice).toMatchObject({ code: "quota" });
+    expect(useKnobStore.getState().knobs).toHaveLength(2);
+  });
+});
+
 describe("SongSession.rewrite and continue", () => {
   let calls: { req: ComposeRequest; signal: AbortSignal }[];
   let replies: string[][];
