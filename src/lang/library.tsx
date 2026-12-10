@@ -1,5 +1,6 @@
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { KnobControl, ToggleControl } from "./controls";
 
 // Zod key order is the positional argument order in OpenUI Lang.
 
@@ -54,22 +55,14 @@ export const Knob = defineComponent({
   name: "Knob",
   description: "A dial for one feeling in the song. The listener turns it to reshape the music.",
   props: knobProps,
-  component: ({ props }) => (
-    <div className="knob-placeholder">
-      {props.label}: {props.value ?? 50}
-    </div>
-  ),
+  component: ({ props }) => <KnobControl label={props.label} initial={props.value} />,
 });
 
 export const Toggle = defineComponent({
   name: "Toggle",
   description: "An on/off switch for one feeling in the song.",
   props: toggleProps,
-  component: ({ props }) => (
-    <div className="knob-placeholder">
-      {props.label}: {props.value ? "on" : "off"}
-    </div>
-  ),
+  component: ({ props }) => <ToggleControl label={props.label} initial={props.value} />,
 });
 
 export const DrumPattern = defineComponent({
@@ -110,8 +103,8 @@ export const Song = defineComponent({
   component: ({ props, renderNode }) => (
     <section className="song-panel" aria-label="Song controls">
       <header className="song-header">
-        <h2>{props.title}</h2>
-        <p>
+        <h2 className="song-title">{props.title}</h2>
+        <p className="song-meta">
           {props.key} {props.scale} · {props.bpm} BPM · {props.bars} bars
         </p>
       </header>

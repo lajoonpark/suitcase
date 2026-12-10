@@ -1,0 +1,276 @@
+import { keepAtDensity, NEUTRAL_MIX } from "@/levers/levers";
+import { DRUM_MIDI } from "@/music/expand";
+import { BEATS_PER_BAR, barOf } from "@/music/pitch";
+import type { Timeline } from "@/music/timeline";
+import type { MixState, NoteEvent, SongHeader } from "@/music/types";
+import type { PlaybackEngine } from "@/song/session";
+import { selectDue } from "./schedule";
+
+type ToneModule = typeof import("tone");
+
+/** The scheduler wakes this often (seconds)... */
+const TICK_SEC = 0.1;
+/** ...and schedules everything starting within this window (seconds). */
+const HORIZON_SEC = 0.25;
+
+const SAMPLE_SETS = {
+  piano: {
+    baseUrl: "/samples/piano/",
+    notes: ["C2", "F#2", "C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5", "D#5", "F#5", "A5", "C6", "F#6", "C7"],
+    release: 1.2,
+    volume: -2,
+  },
+  guitar: {
+    baseUrl: "/samples/guitar/",
+    notes: ["C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5"],
+    release: 0.8,
+    volume: -9,
+  },
+  bass: {
+    baseUrl: "/samples/bass/",
+    notes: ["E1", "A#1", "E2", "A#2", "E3"],
+    release: 0.4,
+    volume: -4,
+  },
+} as const;
+
+/** "F#2" -> "Fs2.mp3" (the sample files' naming). */
+const fileFor = (note: string) => `${note.replace("#", "s")}.mp3`;
+
+interface Voices {
+  piano: import("tone").Sampler;
+  guitar: import("tone").Sampler;
+  bass: import("tone").Sampler;
+  kick: import("tone").MembraneSynth;
+  snare: import("tone").NoiseSynth;
+  hat: import("tone").MetalSynth;
+  filter: import("tone").Filter;
+  reverb: import("tone").Reverb;
+  volume: import("tone").Volume;
+}
+
+/** Offbeat 8ths (and 16ths, half as much) are pushed late by `swing` (0..0.5). */
+function swingOffset(startBeat: number, swing: number): number {
+  if (swing <= 0) return 0;
+  const frac = Math.round((startBeat % 1) * 100) / 100;
+  if (frac === 0.5) return swing / 3;
+  if (frac === 0.25 || frac === 0.75) return swing / 6;
+  return 0;
+}
+
+/**
+ * Tone.js playback. Everything is scheduled from the shared Timeline against
+ * Tone's Transport, and `nowBeat()` reads that same clock, so what you see
+ * and what you hear cannot drift apart.
+ */
+export class AudioEngine implements PlaybackEngine {
+  private tone: ToneModule | null = null;
+  private voices: Voices | null = null;
+  private loading: Promise<void> | null = null;
+  private mix: MixState = NEUTRAL_MIX;
+  private timeline: Timeline | null = null;
+  private header: SongHeader | null = null;
+  private bars = 0;
+  private scheduled = new Set<string>();
+  private repeatId: number | null = null;
+  private playToken = 0;
+  private playing = false;
+  private endedListener: (() => void) | null = null;
+
+  /** Load Tone and the samples. Safe to call before any user gesture. */
+  preload(): Promise<void> {
+    this.loading ??= this.load();
+    return this.loading;
+  }
+
+  /** Unlock audio. Call from a click handler. */
+  async start(): Promise<void> {
+    // Resume synchronously inside the gesture when Tone is already here (Safari).
+    if (this.tone) void this.tone.start();
+    await this.preload();
+    await this.tone!.start();
+  }
+
+  play(timeline: Timeline, header: SongHeader, fromBeat = 0): void {
+    const token = ++this.playToken;
+    this.timeline = timeline;
+    this.header = header;
+    this.bars = header.bars;
+    void this.preload().then(() => {
+      if (token === this.playToken) this.begin(fromBeat);
+    });
+  }
+
+  stop(): void {
+    this.playToken++;
+    this.playing = false;
+    if (!this.tone) return;
+    const transport = this.tone.getTransport();
+    if (this.repeatId !== null) transport.clear(this.repeatId);
+    this.repeatId = null;
+    transport.stop();
+    transport.cancel();
+    this.voices?.piano.releaseAll();
+    this.voices?.guitar.releaseAll();
+    this.voices?.bass.releaseAll();
+  }
+
+  /** Called on the main thread when a finished song reaches its end. */
+  setOnEnded(fn: (() => void) | null): void {
+    this.endedListener = fn;
+  }
+
+  /** The song grew (keep going): play on to the new end. */
+  setBars(bars: number): void {
+    this.bars = bars;
+  }
+
+  isPlaying(): boolean {
+    return this.playing;
+  }
+
+  setMix(m: MixState): void {
+    this.mix = m;
+    if (!this.tone || !this.voices) return;
+    const v = this.voices;
+    v.filter.frequency.rampTo(m.filterHz, 0.15);
+    v.reverb.wet.rampTo(m.reverbWet, 0.15);
+    v.volume.volume.rampTo(m.gainDb, 0.15);
+    if (this.header) this.tone.getTransport().bpm.rampTo(this.header.bpm * m.tempoScale, 0.3);
+  }
+
+  nowBeat(): number {
+    if (!this.tone || !this.playing) return 0;
+    const raw = this.tone.getContext().rawContext as AudioContext;
+    const latency = (raw.outputLatency || 0) + (raw.baseLatency || 0);
+    const transport = this.tone.getTransport();
+    return Math.max(0, transport.getTicksAtTime(this.tone.immediate() - latency) / transport.PPQ);
+  }
+
+  bpm(): number {
+    if (this.tone) return this.tone.getTransport().bpm.value;
+    return this.header ? this.header.bpm * this.mix.tempoScale : 90;
+  }
+
+  private async load(): Promise<void> {
+    const Tone = await import("tone");
+    this.tone = Tone;
+    Tone.getContext().lookAhead = 0.05;
+
+    const volume = new Tone.Volume(this.mix.gainDb);
+    const limiter = new Tone.Limiter(-1);
+    const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: this.mix.reverbWet });
+    const filter = new Tone.Filter({ type: "lowpass", frequency: this.mix.filterHz, rolloff: -12 });
+    filter.chain(reverb, volume, limiter, Tone.getDestination());
+
+    const sampler = (set: (typeof SAMPLE_SETS)[keyof typeof SAMPLE_SETS]) =>
+      new Tone.Sampler({
+        urls: Object.fromEntries(set.notes.map((n) => [n, fileFor(n)])),
+        baseUrl: set.baseUrl,
+        release: set.release,
+        volume: set.volume,
+      }).connect(filter);
+
+    const kick = new Tone.MembraneSynth({
+      pitchDecay: 0.04,
+      octaves: 6,
+      envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 },
+      volume: -4,
+    }).connect(filter);
+    const snare = new Tone.NoiseSynth({
+      noise: { type: "white" },
+      envelope: { attack: 0.001, decay: 0.16, sustain: 0, release: 0.05 },
+      volume: -14,
+    }).connect(filter);
+    const hat = new Tone.MetalSynth({
+      envelope: { attack: 0.001, decay: 0.05, release: 0.02 },
+      harmonicity: 5.1,
+      modulationIndex: 32,
+      resonance: 6000,
+      octaves: 1.5,
+      volume: -30,
+    }).connect(filter);
+    hat.frequency.value = 250;
+
+    this.voices = {
+      piano: sampler(SAMPLE_SETS.piano),
+      guitar: sampler(SAMPLE_SETS.guitar),
+      bass: sampler(SAMPLE_SETS.bass),
+      kick,
+      snare,
+      hat,
+      filter,
+      reverb,
+      volume,
+    };
+    await Promise.all([Tone.loaded(), reverb.ready]);
+  }
+
+  private begin(fromBeat: number): void {
+    const Tone = this.tone!;
+    const transport = Tone.getTransport();
+    if (this.repeatId !== null) transport.clear(this.repeatId);
+    transport.stop();
+    transport.cancel();
+    this.scheduled.clear();
+    transport.bpm.value = this.header!.bpm * this.mix.tempoScale;
+    transport.ticks = Math.round(fromBeat * transport.PPQ);
+    this.repeatId = transport.scheduleRepeat((time) => this.tick(time), TICK_SEC, transport.seconds);
+    this.playing = true;
+    this.setMix(this.mix);
+    transport.start("+0.05");
+  }
+
+  private endBeat(): number {
+    let end = this.bars * BEATS_PER_BAR;
+    for (const e of this.timeline!.all()) end = Math.max(end, e.startBeat + e.lengthBeats);
+    return end;
+  }
+
+  private tick(time: number): void {
+    const Tone = this.tone!;
+    const timeline = this.timeline;
+    if (!timeline || !this.playing) return;
+    const transport = Tone.getTransport();
+    const beat = transport.getTicksAtTime(time) / transport.PPQ;
+    const bpm = transport.bpm.getValueAtTime(time);
+    const secPerBeat = 60 / bpm;
+    const horizon = beat + HORIZON_SEC / secPerBeat;
+
+    for (const e of selectDue(timeline.window(beat, horizon), beat, horizon, this.scheduled)) {
+      this.scheduled.add(e.id);
+      if (!keepAtDensity(e, this.mix.density)) continue;
+      const at = e.startBeat + swingOffset(e.startBeat, this.mix.swing);
+      this.trigger(e, time + Math.max(0, at - beat) * secPerBeat, e.lengthBeats * secPerBeat);
+    }
+
+    const streaming = timeline.completeThroughBar !== Infinity;
+    if (streaming) {
+      const next = barOf(beat) + 1;
+      if (next > timeline.completeThroughBar) timeline.holdBar(next);
+    } else if (beat >= this.endBeat() + 0.5) {
+      this.playing = false;
+      Tone.getDraw().schedule(() => {
+        this.stop();
+        this.endedListener?.();
+      }, time);
+    }
+  }
+
+  private trigger(e: NoteEvent, when: number, durationSec: number): void {
+    const v = this.voices!;
+    const velocity = Math.max(0.05, e.velocity);
+    try {
+      if (e.instrument === "drums") {
+        if (e.midi === DRUM_MIDI.kick) v.kick.triggerAttackRelease("C1", 0.3, when, velocity);
+        else if (e.midi === DRUM_MIDI.snare) v.snare.triggerAttackRelease(0.15, when, velocity);
+        else v.hat.triggerAttackRelease(250, 0.04, when, velocity);
+        return;
+      }
+      const freq = this.tone!.Frequency(e.midi, "midi").toFrequency();
+      v[e.instrument].triggerAttackRelease(freq, Math.max(0.05, durationSec), when, velocity);
+    } catch {
+      // A voice can reject a start time that is not strictly increasing; skip that hit.
+    }
+  }
+}
