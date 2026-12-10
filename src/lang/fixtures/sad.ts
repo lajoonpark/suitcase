@@ -1,4 +1,5 @@
-root = Song("Empty Rooms", 70, "A", "minor", 8, [
+/** Hand-written 8-bar example program: the few-shot example in the system prompt. */
+export const promptExample = `root = Song("Empty Rooms", 70, "A", "minor", 8, [
   Knob("loneliness", "tempo:-,loudness:-,brightness:-,space:+,density:-", 40),
   Toggle("let it resolve hopefully", "brightness:+,loudness:+", false)
 ], [
@@ -32,7 +33,6 @@ root = Song("Empty Rooms", 70, "A", "minor", 8, [
   Note("piano", "C5", 5, 1, 1, 0.75),
   Note("piano", "B4", 5, 2, 1, 0.7),
   Note("piano", "A4", 5, 3, 2, 0.7),
-  Note("piano", "H4", 5, 4, 1, 0.5),
   Note("piano", "F4", 6, 1, 1, 0.6),
   Note("piano", "A4", 6, 2, 1, 0.65),
   Note("piano", "C5", 6, 3, 1.5, 0.75),
@@ -45,3 +45,10 @@ root = Song("Empty Rooms", 70, "A", "minor", 8, [
   Note("piano", "G#4", 8, 2, 1, 0.7),
   Note("piano", "B4", 8, 3, 2, 0.75)
 ])
+`;
+
+/** Test fixture: the example plus one deliberately invalid note (pitch "H4"). */
+export const sadExample = promptExample.replace(
+  '  Note("piano", "F4", 6, 1, 1, 0.6),',
+  '  Note("piano", "H4", 5, 4, 1, 0.5),\n  Note("piano", "F4", 6, 1, 1, 0.6),',
+);

@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { sadExample } from "@/lang/fixtures/sad";
 import { parseProgram } from "@/lang/parse";
 import { expandAll, expandChord, expandDrums, expandNote } from "./expand";
 
@@ -71,7 +71,7 @@ describe("expandDrums", () => {
 
 describe("expandAll", () => {
   it("expands every valid part of the fixture and skips the bad note", () => {
-    const program = parseProgram(readFileSync("src/lang/fixtures/sad.lang", "utf8"), true);
+    const program = parseProgram(sadExample, true);
     const events = expandAll(program);
     const pianoNotes = program.notes.filter((n) => n.instrument === "piano").length;
     expect(events.filter((e) => e.instrument === "piano")).toHaveLength(pianoNotes - 1);

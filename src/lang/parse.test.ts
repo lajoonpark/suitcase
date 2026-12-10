@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { sadExample } from "./fixtures/sad";
 import { parseProgram } from "./parse";
 
-const text = readFileSync("src/lang/fixtures/sad.lang", "utf8");
+const text = sadExample;
 
 describe("parseProgram", () => {
   it("parses a complete program into header, knobs and parts", () => {
