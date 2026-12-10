@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sadExample } from "./fixtures/sad";
-import { parseProgram } from "./parse";
+import { latestBar, parseProgram } from "./parse";
 
 const text = sadExample;
 
@@ -35,5 +35,15 @@ describe("parseProgram", () => {
     );
     expect(bad.chords).toHaveLength(1);
     expect(bad.errors.length).toBeGreaterThan(0);
+  });
+});
+
+describe("latestBar", () => {
+  it("is the highest bar any written part starts in (a repeated DrumPattern counts its first bar)", () => {
+    const lines = text.split("\n");
+    expect(latestBar(parseProgram(lines.slice(0, 5).join("\n") + "\n", false))).toBe(1);
+    expect(latestBar(parseProgram(lines.slice(0, 7).join("\n") + "\n", false))).toBe(2);
+    expect(latestBar(parseProgram(text, true))).toBe(8);
+    expect(latestBar(parseProgram("", false))).toBe(0);
   });
 });

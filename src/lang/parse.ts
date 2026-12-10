@@ -79,3 +79,15 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
   }
   return result;
 }
+
+/**
+ * How far the stream has got: the highest bar any parsed part starts in
+ * (a repeated DrumPattern counts only its first bar). 0 before any parts.
+ */
+export function latestBar(p: ParsedProgram): number {
+  let bar = 0;
+  for (const d of p.drums) bar = Math.max(bar, d.fromBar);
+  for (const c of p.chords) bar = Math.max(bar, c.bar);
+  for (const n of p.notes) bar = Math.max(bar, n.bar);
+  return Number.isFinite(bar) ? Math.floor(bar) : 0;
+}
