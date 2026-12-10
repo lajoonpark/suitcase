@@ -9,20 +9,23 @@ export const INSTRUMENT_COLOR_VARS: Record<Instrument, string> = {
 };
 
 const FALLBACK: Record<Instrument, string> = {
-  piano: "#f2b24f",
-  guitar: "#3fd8c4",
-  bass: "#a184ff",
-  drums: "#ff6f7d",
+  piano: "#f5b53f",
+  guitar: "#4fcab6",
+  bass: "#b58ae6",
+  drums: "#fb7a5c",
 };
 
 export interface StagePalette {
   instruments: Record<Instrument, string>;
-  bg: string;
-  bg2: string;
   grid: string;
+  bar: string;
+  pad: string;
   keyWhite: string;
   keyBlack: string;
   ink: string;
+  paper: string;
+  /** Handwriting, as on the desk's tape labels. */
+  labelFont: string;
 }
 
 export function readPalette(el: Element): StagePalette {
@@ -34,11 +37,13 @@ export function readPalette(el: Element): StagePalette {
   }
   return {
     instruments,
-    bg: read("--stage-bg", "#0a0b12"),
-    bg2: read("--stage-bg-2", "#12101f"),
-    grid: read("--stage-grid", "rgba(255,255,255,0.045)"),
-    keyWhite: read("--key-white", "#e8e4ee"),
-    keyBlack: read("--key-black", "#1d1b29"),
-    ink: read("--ink", "#efeaf8"),
+    grid: read("--stage-grid", "rgba(240,223,192,0.07)"),
+    bar: read("--stage-bar", "rgba(240,223,192,0.16)"),
+    pad: read("--pad", "#3a2219"),
+    keyWhite: read("--key-white", "#f5e8cd"),
+    keyBlack: read("--key-black", "#2a1812"),
+    ink: read("--ink", "#1f1410"),
+    paper: read("--paper", "#f0dfc0"),
+    labelFont: read("--font-hand", "cursive"),
   };
 }

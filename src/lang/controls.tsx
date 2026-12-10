@@ -15,14 +15,17 @@ function useControl(label: string, fallback: number) {
   return { value, set: (v: number) => setValue(label, v), grab: () => grab(label), release: () => release(label) };
 }
 
-function arcPath(r: number, fromDeg: number, toDeg: number): string {
-  const pt = (deg: number) => {
-    const rad = ((deg - 90) * Math.PI) / 180;
-    return `${32 + r * Math.cos(rad)} ${32 + r * Math.sin(rad)}`;
-  };
-  const large = toDeg - fromDeg > 180 ? 1 : 0;
-  return `M ${pt(fromDeg)} A ${r} ${r} 0 ${large} 1 ${pt(toDeg)}`;
-}
+const TICKS = Array.from({ length: 11 }, (_, i) => i * 10);
+
+/** A bakelite cap with twelve shallow flutes, drawn around (32, 32). */
+const CAP = (() => {
+  const points = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    const r = i % 2 ? 18.2 : 20.4;
+    return `${(32 + r * Math.cos(a)).toFixed(2)} ${(32 + r * Math.sin(a)).toFixed(2)}`;
+  });
+  return `M${points.join("L")}Z`;
+})();
 
 export function KnobControl({ label, initial }: { label: string; initial?: number }) {
   const { value, set, grab, release } = useControl(label, initial ?? 50);
@@ -75,16 +78,15 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
         onKeyUp={onKeyUp}
       >
         <svg viewBox="0 0 64 64" aria-hidden="true">
-          <path className="knob-track" d={arcPath(26, start, start + SWEEP_DEG)} />
-          {value > 0.5 && <path className="knob-value" d={arcPath(26, start, angle)} />}
-          <circle className="knob-face" cx="32" cy="32" r="19" />
-          <line
-            className="knob-pointer"
-            x1="32"
-            y1="32"
-            x2={32 + 14 * Math.cos(((angle - 90) * Math.PI) / 180)}
-            y2={32 + 14 * Math.sin(((angle - 90) * Math.PI) / 180)}
-          />
+          {TICKS.map((t) => (
+            <path key={t} className="knob-tick" data-on={t <= value + 0.5 || undefined} d="M32 1.5V5.5" transform={`rotate(${start + (t / 100) * SWEEP_DEG} 32 32)`} />
+          ))}
+          <circle className="knob-skirt" cx="32" cy="32" r="23.5" />
+          <g transform={`rotate(${angle} 32 32)`}>
+            <path className="knob-cap" d={CAP} />
+            <circle className="knob-face" cx="32" cy="32" r="12.5" />
+            <path className="knob-pointer" d="M32 14V25" />
+          </g>
         </svg>
       </div>
       <span className="control-label">{label}</span>
@@ -109,7 +111,14 @@ export function ToggleControl({ label, initial }: { label: string; initial?: boo
           release();
         }}
       >
-        <span className="toggle-thumb" />
+        <svg viewBox="0 0 62 98" aria-hidden="true">
+          <rect className="toggle-plate" x="9" y="16" width="44" height="76" rx="7" />
+          <circle className="toggle-lamp" cx="31" cy="8" r="6" />
+          <rect className="toggle-slot" x="22" y="34" width="18" height="40" rx="9" />
+          <g className="toggle-lever">
+            <path d="M26 56L23 30Q22 22 31 22Q40 22 39 30L36 56Q31 60 26 56Z" />
+          </g>
+        </svg>
       </button>
       <span className="control-label">{label}</span>
       <span className="control-value">{on ? "on" : "off"}</span>

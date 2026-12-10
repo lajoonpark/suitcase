@@ -1,0 +1,254 @@
+.desk {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  height: clamp(278px, 37.5dvh, 350px);
+  padding: 0 22px;
+  border-top: 4px solid var(--ink);
+  background:
+    repeating-linear-gradient(91deg, rgba(31, 20, 16, 0.16) 0 2px, transparent 2px 13px),
+    repeating-linear-gradient(89.4deg, rgba(31, 20, 16, 0.1) 0 1px, transparent 1px 29px),
+    var(--walnut-light);
+}
+
+.console {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(270px, 26%) minmax(0, 1fr) minmax(244px, 20%) 204px;
+  grid-template-rows: minmax(0, 1fr);
+  border: solid var(--ink);
+  border-width: 0 4px;
+  background: var(--enamel);
+  color: var(--paper);
+}
+
+/* A padded walnut arm rest along the front edge. */
+.desk::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 14px;
+  border-top: 4px solid var(--ink);
+  background: var(--walnut-light);
+}
+
+.console > * {
+  min-width: 0;
+  /* a screw in each corner of every panel */
+  --screw: radial-gradient(circle 5px, var(--ink) 1.4px, #a8976b 1.6px 3.4px, var(--ink) 3.6px 4.8px, transparent 5px);
+  padding: 16px 20px 28px;
+  background-image: var(--screw), var(--screw), var(--screw), var(--screw);
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 16px), calc(100% - 4px) calc(100% - 16px);
+}
+
+.console > * + * {
+  border-left: 3px solid rgba(31, 20, 16, 0.55);
+}
+
+.console > .faderBay {
+  padding-inline: 10px;
+}
+
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.song {
+  display: grid;
+  align-items: center;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mustard) transparent;
+}
+
+.faderBay {
+  background-color: var(--enamel-dark);
+}
+
+.machine {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Faders */
+.faders {
+  list-style: none;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.fader {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+.track {
+  --cap: 34px;
+  position: relative;
+  flex: 1;
+  width: 30px;
+  min-height: 0;
+  background:
+    linear-gradient(var(--ink), var(--ink)) center / 6px 100% no-repeat,
+    repeating-linear-gradient(0deg, rgba(240, 223, 192, 0.4) 0 2px, transparent 2px 10%) center / 24px 100% no-repeat;
+}
+
+.cap {
+  position: absolute;
+  left: 50%;
+  bottom: calc((100% - var(--cap)) * var(--p));
+  width: 27px;
+  height: var(--cap);
+  margin-left: -13.5px;
+  border: 3px solid var(--ink);
+  border-radius: 5px;
+  background: linear-gradient(180deg, var(--mustard) 0 42%, var(--ink) 42% 54%, #c78a2c 54% 100%);
+  transition: bottom 260ms cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+
+.faderLabel {
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(15px, 1.2vw, 17px);
+  line-height: 1;
+  color: var(--paper);
+}
+
+/* Meters */
+.meters {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.meter svg {
+  width: 100%;
+  max-height: 52px;
+}
+
+.meterFace {
+  fill: #f6dfa8;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.meterArc,
+.meterHot {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.meterHot {
+  stroke: #c2412a;
+  stroke-width: 5;
+}
+
+.needle {
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.meterPivot {
+  fill: var(--ink);
+}
+
+.meterLabel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-hand), cursive;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.meterLabel::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--chip);
+}
+
+.meterLabel[data-instrument="bass"] {
+  --chip: var(--color-bass);
+}
+.meterLabel[data-instrument="guitar"] {
+  --chip: var(--color-guitar);
+}
+.meterLabel[data-instrument="piano"] {
+  --chip: var(--color-piano);
+}
+.meterLabel[data-instrument="drums"] {
+  --chip: var(--color-drums);
+}
+
+/* Tape machine */
+.reels {
+  display: block;
+  flex: 0 0 auto;
+  width: 150px;
+}
+
+.reelPlate {
+  fill: #8f7a52;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.reel {
+  fill: #e9d3a6;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.reelHole {
+  fill: #6b4226;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.reelHub {
+  fill: var(--ink);
+}
+
+.tapePath {
+  fill: none;
+  stroke: #4a2d1c;
+  stroke-width: 3;
+}
+
+.reelHead {
+  fill: var(--mustard);
+  stroke: var(--ink);
+  stroke-width: 3;
+}

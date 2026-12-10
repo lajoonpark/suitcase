@@ -63,7 +63,8 @@ function roundRect(ctx: CanvasRenderingContext2D, r: Rect, radius: number) {
 }
 
 function isSounding(e: NoteEvent, now: number): boolean {
-  return now >= e.startBeat && now < e.startBeat + e.lengthBeats;
+  // Beat 0 is also where the clock rests when nothing is playing.
+  return now > 0 && now >= e.startBeat && now < e.startBeat + e.lengthBeats;
 }
 
 function drawFrame(
@@ -79,16 +80,13 @@ function drawFrame(
   const secPerBeat = 60 / bpm;
   const { width, height, fallHeight, keys, pads } = L;
 
-  // Stage background
-  const bg = ctx.createLinearGradient(0, 0, 0, fallHeight);
-  bg.addColorStop(0, palette.bg2);
-  bg.addColorStop(1, palette.bg);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
+  // See-through: the room shows behind the notes.
+  ctx.clearRect(0, 0, width, height);
 
   // Octave guides (every C) and bar lines
   ctx.fillStyle = palette.grid;
   for (const [midi, k] of keys) if (midi % 12 === 0) ctx.fillRect(Math.round(k.x), 0, 1, fallHeight);
+  ctx.fillStyle = palette.bar;
   const firstBar = Math.ceil(now / BEATS_PER_BAR) * BEATS_PER_BAR;
   for (let b = firstBar; b < now + beatsVisible; b += BEATS_PER_BAR) {
     const y = Math.round(fallHeight * (1 - (b - now) / beatsVisible));
@@ -110,18 +108,25 @@ function drawFrame(
     const r = { x: rect.x + inset, y: rect.y, w: Math.max(2, rect.w - inset * 2), h: Math.max(2, rect.h - 1) };
     const clipped = { ...r, h: Math.min(r.h, fallHeight - r.y) };
     if (clipped.h <= 0) return;
-    ctx.globalAlpha = alpha * (e.filler ? 0.35 : 0.55 + 0.45 * e.velocity);
+    // Printed like the room: flat colour inside an ink outline, brighter while it sounds.
+    const body = alpha * (e.filler ? 0.4 : 0.8 + 0.2 * e.velocity);
+    ctx.globalAlpha = body;
     ctx.fillStyle = color;
     if (isSounding(e, now)) {
       ctx.shadowColor = color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 16;
     }
-    roundRect(ctx, clipped, 4);
+    roundRect(ctx, clipped, 5);
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.globalAlpha = alpha * 0.9;
-    ctx.fillStyle = "rgba(255,255,255,0.35)";
-    ctx.fillRect(clipped.x + 2, clipped.y + 1, Math.max(0, clipped.w - 4), 1.5);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    if (clipped.h > 12) {
+      ctx.globalAlpha = body * 0.5;
+      ctx.fillStyle = palette.paper;
+      ctx.fillRect(clipped.x + clipped.w * 0.22, clipped.y + 5, Math.max(1.5, clipped.w * 0.14), clipped.h - 10);
+    }
   };
 
   // Notes fading out after a rewrite
@@ -131,7 +136,7 @@ function drawFrame(
 
   for (const e of events) {
     drawEvent(e, 1);
-    if (isSounding(e, now) || (e.instrument === "drums" && now >= e.startBeat && now < e.startBeat + 0.5)) {
+    if (isSounding(e, now) || (e.instrument === "drums" && now > 0 && now >= e.startBeat && now < e.startBeat + 0.5)) {
       if (e.instrument === "drums") litPads.set(e.midi, Math.max(litPads.get(e.midi) ?? 0, e.velocity));
       else lit.set(foldIntoRange(e.midi), e.instrument);
     }
@@ -141,7 +146,7 @@ function drawFrame(
   // Hit sparks where notes land
   for (const e of events) {
     const ageSec = (now - e.startBeat) * secPerBeat;
-    if (ageSec < 0 || ageSec > SPARK_SEC || e.filler) continue;
+    if (now <= 0 || ageSec < 0 || ageSec > SPARK_SEC || e.filler) continue;
     const lane = e.instrument === "drums" ? pads.get(e.midi) : keys.get(foldIntoRange(e.midi));
     if (!lane) continue;
     const t = 1 - ageSec / SPARK_SEC;
@@ -156,22 +161,18 @@ function drawFrame(
   }
   ctx.globalAlpha = 1;
 
-  // Hit line
-  const line = ctx.createLinearGradient(0, 0, width, 0);
-  line.addColorStop(0, "rgba(224,165,74,0)");
-  line.addColorStop(0.5, "rgba(224,165,74,0.55)");
-  line.addColorStop(1, "rgba(224,165,74,0)");
-  ctx.fillStyle = line;
-  ctx.fillRect(0, fallHeight - 1, width, 2);
+  // The ledge the notes land on
+  ctx.fillStyle = palette.ink;
+  ctx.fillRect(0, fallHeight - 2, width, L.keyboardHeight + 2);
 
   // Keyboard
   const kbTop = fallHeight + 2;
-  const kbH = L.keyboardHeight - 2;
+  const kbH = L.keyboardHeight - 5;
   for (const [midi, k] of keys) {
     if (k.black) continue;
     const instrument = lit.get(midi);
     ctx.fillStyle = instrument ? palette.instruments[instrument] : palette.keyWhite;
-    roundRect(ctx, { x: k.x + 0.5, y: kbTop, w: k.w - 1, h: kbH }, 3);
+    roundRect(ctx, { x: k.x + 1, y: kbTop, w: k.w - 2, h: kbH }, 4);
     ctx.fill();
   }
   for (const [midi, k] of keys) {
@@ -186,26 +187,20 @@ function drawFrame(
   for (const [midi, lane] of pads) {
     const level = litPads.get(midi) ?? 0;
     const pad = { x: lane.x + 4, y: kbTop, w: lane.w - 8, h: kbH };
-    ctx.fillStyle = palette.bg2;
-    roundRect(ctx, pad, 8);
+    ctx.fillStyle = palette.pad;
+    roundRect(ctx, pad, 10);
     ctx.fill();
     if (level > 0) {
-      ctx.globalAlpha = 0.35 + 0.65 * level;
+      ctx.globalAlpha = 0.4 + 0.6 * level;
       ctx.fillStyle = palette.instruments.drums;
-      ctx.shadowColor = palette.instruments.drums;
-      ctx.shadowBlur = 18;
-      roundRect(ctx, pad, 8);
       ctx.fill();
-      ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = "rgba(255,111,125,0.45)";
-    ctx.lineWidth = 1;
-    roundRect(ctx, pad, 8);
+    ctx.strokeStyle = palette.instruments.drums;
+    ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.fillStyle = level > 0 ? palette.bg : palette.ink;
-    ctx.globalAlpha = 0.8;
-    ctx.font = `500 ${Math.max(9, Math.min(12, lane.w / 5))}px system-ui, sans-serif`;
+    ctx.fillStyle = level > 0 ? palette.ink : palette.paper;
+    ctx.font = `${Math.max(14, Math.min(20, lane.w / 3.2))}px ${palette.labelFont}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(PAD_LABELS[midi] ?? "", pad.x + pad.w / 2, pad.y + pad.h / 2);

@@ -5,7 +5,13 @@ import { AudioEngine } from "@/audio/engine";
 import { useKnobStore } from "@/levers/knobStore";
 import { applyLevers } from "@/levers/levers";
 import { exportMidi, midiFileName } from "@/midi/export";
+import { Desk } from "@/desk/Desk";
+import { Faders } from "@/desk/Faders";
+import { Meters } from "@/desk/Meters";
+import { Reels } from "@/desk/Reels";
 import { Timeline } from "@/music/timeline";
+import type { SongHeader } from "@/music/types";
+import { Room } from "@/room/Room";
 import { SongSession } from "@/song/session";
 import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
 import type { SessionError } from "@/song/session";
@@ -19,14 +25,19 @@ import styles from "./suitcase.module.css";
 function statusText(session: SongSession, ended: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
   if (session.state === "error") return session.error?.message ?? "Something went wrong.";
-  if (session.notice) return `${session.notice.message} The current take keeps playing.`;
+  if (session.notice) {
+    // The key dialog says the rest, so keep those short.
+    const carriesOn = !ended && !NEEDS_KEY_CODES.has(session.notice.code);
+    return carriesOn ? `${session.notice.message} The current take keeps playing.` : session.notice.message;
+  }
   if (session.state === "playing") return ended ? "That's the song. Turn a knob, play it again, or keep going." : "Playing";
   return "";
 }
 
 export function SuitcaseApp() {
   const [prompt, setPrompt] = useState("");
-  const [ended, setEnded] = useState(false);
+  /** The song that has played to its end. A new or longer song has a new header, so it clears itself. */
+  const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
   const [dismissed, setDismissed] = useState<SessionError | null>(null);
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const { timeline, engine, session } = useMemo(() => {
@@ -39,7 +50,7 @@ export function SuitcaseApp() {
 
   useEffect(() => {
     void engine.preload();
-    engine.setOnEnded(() => setEnded(true));
+    engine.setOnEnded(() => setEndedSong(session.header));
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(applyLevers(s.knobs));
       if (s.grabbedAt !== prev.grabbedAt) session.holdRewrite();
@@ -54,20 +65,18 @@ export function SuitcaseApp() {
 
   const compose = (p: string) => {
     setPrompt(p);
-    setEnded(false);
     void engine.start();
     void session.compose(p);
   };
 
   const playAgain = () => {
     if (!session.header) return;
-    setEnded(false);
+    setEndedSong(null);
     void engine.start();
     engine.play(timeline, session.header, 0);
   };
 
   const keepGoing = () => {
-    setEnded(false);
     void engine.start();
     session.continue();
   };
@@ -94,67 +103,83 @@ export function SuitcaseApp() {
     return { bytes: exportMidi(timeline.all(), session.header, mix), name: midiFileName(session.header.title) };
   };
 
+  const ended = endedSong !== null && endedSong === session.header;
   const hasSong = session.state !== "idle";
   const canExtend = session.state === "playing";
+  const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
   const status = statusText(session, ended);
 
   return (
     <div className={styles.app}>
-      <header className={styles.topBar}>
-        <div className={styles.brand}>
-          <span className={styles.wordmark}>Suitcase</span>
-          <span className={styles.tagline}>a band in your suitcase</span>
-        </div>
-        <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} hasSong={hasSong} />
-        <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
-          Your key
-        </button>
+      <header className={styles.beam}>
+        <h1 className={styles.wordmark}>Suitcase</h1>
+        <p className={styles.tagline}>a band in your suitcase</p>
+        <span className={styles.recording} data-on={rolling || undefined} aria-hidden="true">
+          Recording
+        </span>
       </header>
 
-      <main className={styles.main}>
-        <section className={styles.stageWrap} aria-label="Stage">
+      <main className={styles.glass} aria-label="The band, through the studio glass">
+        <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} />
+        <div className={styles.notes}>
           <Stage
             timeline={timeline}
             getNowBeat={() => engine.nowBeat()}
             getBpm={() => engine.bpm()}
             getMix={() => engine.currentMix()}
           />
-          {!hasSong && (
-            <div className={styles.emptyState}>
-              <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
-              <p className={styles.emptyHint}>Notes fall onto the keys as they are written. Turn the knobs to reshape them.</p>
-              <ul className={styles.examples}>
-                {EXAMPLE_PROMPTS.map((x) => (
-                  <li key={x}>
-                    <button type="button" className={styles.exampleChip} onClick={() => compose(x)}>
-                      {x}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || !!session.notice || undefined}>
-            {status}
-          </p>
-        </section>
+        </div>
+        {!hasSong && (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
+            <ul className={styles.examples}>
+              {EXAMPLE_PROMPTS.map((x) => (
+                <li key={x}>
+                  <button type="button" className={styles.exampleNote} onClick={() => compose(x)}>
+                    {x}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </main>
 
-        <KnobPanel source={session.source} streaming={session.state === "streaming"}>
-          {canExtend && (
-            <div className={styles.actions}>
-              {ended && (
-                <button type="button" className={styles.secondaryButton} onClick={playAgain}>
+      <Desk
+        talk={
+          <>
+            <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} hasSong={hasSong}>
+              <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || !!session.notice || undefined}>
+                {status}
+              </p>
+            </PromptBar>
+            <div className={styles.transport}>
+              <Reels timeline={timeline} clock={engine} />
+              {canExtend && (
+                <button type="button" className={styles.quietButton} onClick={keepGoing}>
+                  Keep going
+                </button>
+              )}
+              {canExtend && ended && (
+                <button type="button" className={styles.quietButton} onClick={playAgain}>
                   Play again
                 </button>
               )}
-              <button type="button" className={styles.secondaryButton} onClick={keepGoing}>
-                Keep going
-              </button>
             </div>
-          )}
-          {canExtend && <ExportButton getFile={midiFile} />}
-        </KnobPanel>
-      </main>
+          </>
+        }
+        song={<KnobPanel source={session.source} streaming={session.state === "streaming"} />}
+        faders={<Faders />}
+        machine={
+          <>
+            <Meters timeline={timeline} clock={engine} />
+            {canExtend && <ExportButton getFile={midiFile} />}
+            <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
+              Your key
+            </button>
+          </>
+        }
+      />
 
       <ByokDialog
         open={keyDialogOpen}

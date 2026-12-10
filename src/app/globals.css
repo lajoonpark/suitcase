@@ -1,27 +1,27 @@
-/* Suitcase: always a dark stage. */
+/* Suitcase: a small studio at night, printed like a gig poster. */
 :root {
   color-scheme: dark;
-  --stage-bg: #0a0b12;
-  --stage-bg-2: #12101f;
-  --stage-grid: rgba(255, 255, 255, 0.045);
-  --surface: #17111c; /* the case lining */
-  --surface-2: #221a29;
-  --line: rgba(255, 255, 255, 0.09);
-  --ink: #efeaf8;
-  --ink-dim: #a29cb5;
-  --ink-faint: #6d6784;
-  --accent: #e0a54a; /* brass, like the latches */
-  --stitch: rgba(224, 165, 74, 0.28);
-  --tag-paper: #ece2cc;
-  --tag-ink: #2a1f17;
+  --walnut: #3b241a;
+  --walnut-light: #6b4226;
+  --oxblood: #5a2a27;
+  --enamel: #4a5535; /* moss, a shade down so paper-coloured text reads on it */
+  --enamel-dark: #3b452b;
+  --mustard: #e0a23a;
+  --paper: #f0dfc0;
+  --paper-dim: #d9c5a0;
+  --ink: #1f1410;
 
-  --color-piano: #f2b24f;
-  --color-guitar: #3fd8c4;
-  --color-bass: #a184ff;
-  --color-drums: #ff6f7d;
+  /* Notes, and the instruments that play them. */
+  --color-piano: #f5b53f;
+  --color-guitar: #4fcab6;
+  --color-bass: #b58ae6;
+  --color-drums: #fb7a5c;
 
-  --key-white: #e8e4ee;
-  --key-black: #1d1b29;
+  --stage-bar: rgba(240, 223, 192, 0.16);
+  --stage-grid: rgba(240, 223, 192, 0.07);
+  --key-white: #f5e8cd;
+  --key-black: #2a1812;
+  --pad: #3a2219;
 }
 
 html {
@@ -36,11 +36,9 @@ body {
 
 body {
   min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  color: var(--ink);
-  background: var(--stage-bg);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  color: var(--paper);
+  background: var(--walnut);
+  font-family: var(--font-body), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -55,69 +53,70 @@ a {
   color: inherit;
 }
 
-/* Song panel and controls rendered from the model's OpenUI answer. */
+/* Below: the song title and controls, drawn by OpenUI from the model's answer. */
 .song-panel {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  align-items: center;
+  gap: clamp(7px, 1.4dvh, 14px);
 }
 
-/* The song header is a luggage tag hanging off the case. */
+/* The track sheet: a torn strip of masking tape. */
 .song-header {
-  position: relative;
-  margin-left: 14px;
-  padding: 14px 16px 14px 30px;
-  background: var(--tag-paper);
-  color: var(--tag-ink);
-  clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
-  transform: rotate(-1.2deg);
-}
-
-.song-header::before {
-  /* the punched hole */
-  content: "";
-  position: absolute;
-  left: 11px;
-  top: 50%;
-  width: 9px;
-  height: 9px;
-  margin-top: -4.5px;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  max-width: 100%;
+  padding: 8px 20px 8px;
+  text-align: center;
+  background: var(--paper);
+  color: var(--ink);
+  transform: rotate(-1deg);
+  clip-path: polygon(0 3%, 3% 0, 97% 2%, 100% 0, 99% 22%, 100% 48%, 98.5% 74%, 100% 100%, 60% 98%, 2% 100%, 0 78%, 1.5% 50%, 0 24%);
 }
 
 .song-title {
   font-family: var(--font-display), Georgia, serif;
   font-weight: 400;
-  font-size: 28px;
+  font-size: clamp(20px, 1.6vw, 26px);
   line-height: 1.05;
+  overflow-wrap: anywhere;
 }
 
 .song-meta {
-  margin-top: 6px;
-  font-size: 13px;
-  color: #5b4a3c;
-  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+  font-family: var(--font-hand), cursive;
+  font-size: 16px;
+  line-height: 1.15;
+  color: #4a3527;
 }
 
+/* Two to four controls share the row and size themselves to fit. */
 .knob-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 18px 12px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 150px);
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
 }
 
 .control {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   text-align: center;
+  animation: set-down 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes set-down {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) rotate(-4deg);
+  }
 }
 
 .knob {
-  width: 72px;
-  height: 72px;
+  width: min(118px, 96%);
+  aspect-ratio: 1;
   touch-action: none;
   cursor: ns-resize;
   border-radius: 50%;
@@ -125,7 +124,7 @@ a {
 
 .knob:focus-visible,
 .toggle:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--mustard);
   outline-offset: 3px;
 }
 
@@ -135,79 +134,122 @@ a {
   overflow: visible;
 }
 
-.knob-track,
-.knob-value {
-  fill: none;
+.knob-tick {
+  stroke: var(--paper);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.knob-tick[data-on] {
+  stroke: #ffc65c;
+  opacity: 1;
+}
+
+.knob-skirt {
+  fill: #2b1b14;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.knob-cap {
+  fill: #ead2a0;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.knob-face {
+  fill: #f7e8c8;
+}
+
+.knob-pointer {
+  stroke: #b23a25;
   stroke-width: 4;
   stroke-linecap: round;
 }
 
-.knob-track {
-  stroke: rgba(255, 255, 255, 0.1);
-}
-
-.knob-value {
-  stroke: var(--accent);
-  filter: drop-shadow(0 0 4px rgba(224, 165, 74, 0.55));
-}
-
-.knob-face {
-  fill: var(--surface-2);
-  stroke: rgba(255, 255, 255, 0.12);
-}
-
-.knob-pointer {
-  stroke: var(--ink);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-
+/* A lever switch: down is off, up is on. */
 .toggle {
-  position: relative;
-  width: 56px;
-  height: 30px;
-  margin: 21px 0;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: var(--surface-2);
+  width: min(75px, 64%);
+  aspect-ratio: 62 / 98;
+  border: 0;
+  background: none;
   cursor: pointer;
+  border-radius: 12px;
 }
 
-.toggle-thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  transition: transform 160ms ease-out, background 160ms ease-out;
+.toggle svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.toggle[aria-checked="true"] {
-  background: rgba(224, 165, 74, 0.2);
-  border-color: var(--accent);
+.toggle-plate {
+  fill: #8f7a52;
+  stroke: var(--ink);
+  stroke-width: 2.5;
 }
 
-.toggle[aria-checked="true"] .toggle-thumb {
-  transform: translateX(26px);
-  background: var(--accent);
+.toggle-slot {
+  fill: var(--ink);
 }
 
+.toggle-lever {
+  transform-origin: 31px 54px;
+  transform: scaleY(-1);
+  transition: transform 140ms ease-out;
+}
+
+.toggle-lever path {
+  fill: #ead2a0;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.toggle-lamp {
+  fill: #4a2d1c;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.toggle[aria-checked="true"] .toggle-lever {
+  transform: none;
+}
+
+.toggle[aria-checked="true"] .toggle-lamp {
+  fill: #ffc65c;
+}
+
+/* Names go on tape, in somebody's handwriting. */
 .control-label {
-  font-size: 13px;
-  line-height: 1.25;
+  max-width: 100%;
+  padding: 3px 7px 4px;
+  background: var(--paper);
   color: var(--ink);
+  font-family: var(--font-hand), cursive;
+  font-size: 17px;
+  line-height: 1.02;
+  transform: rotate(-1.4deg);
+}
+
+.control:nth-child(even) .control-label {
+  transform: rotate(1.2deg);
 }
 
 .control-value {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-faint);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toggle-thumb {
+  .toggle-lever {
     transition: none;
+  }
+  .control {
+    animation: none;
   }
 }
