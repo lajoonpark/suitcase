@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { performed } from "@/levers/levers";
 import { DRUM_MIDI } from "@/music/expand";
 import { BEATS_PER_BAR } from "@/music/pitch";
 import { FADE_MS, type Timeline } from "@/music/timeline";
-import type { Instrument, NoteEvent } from "@/music/types";
+import type { Instrument, MixState, NoteEvent } from "@/music/types";
 import { readPalette, type StagePalette } from "./colors";
 import {
   drumRect,
@@ -22,6 +23,8 @@ interface StageProps {
   timeline: Timeline;
   getNowBeat: () => number;
   getBpm: () => number;
+  /** The current mix, so the stage draws exactly what the band plays (swing, density). */
+  getMix: () => MixState;
 }
 
 /** How far back to look for notes that started earlier but are still sounding. */
@@ -69,6 +72,7 @@ function drawFrame(
   timeline: Timeline,
   now: number,
   bpm: number,
+  mix: MixState,
   palette: StagePalette,
 ) {
   const beatsVisible = (LOOKAHEAD_SEC * bpm) / 60;
@@ -91,7 +95,10 @@ function drawFrame(
     ctx.fillRect(0, y, width, 1);
   }
 
-  const events = timeline.window(now - MAX_NOTE_BEATS, now + beatsVisible);
+  const events = timeline
+    .window(now - MAX_NOTE_BEATS, now + beatsVisible)
+    .map((e) => performed(e, mix))
+    .filter((e): e is NoteEvent => e !== null);
   const lit = new Map<number, Instrument>();
   const litPads = new Map<number, number>();
 
@@ -207,12 +214,12 @@ function drawFrame(
 }
 
 /** The falling-notes view: one canvas redrawn every frame from the shared timeline. */
-export function Stage({ timeline, getNowBeat, getBpm }: StageProps) {
+export function Stage({ timeline, getNowBeat, getBpm, getMix }: StageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const clock = useRef({ getNowBeat, getBpm });
+  const clock = useRef({ getNowBeat, getBpm, getMix });
   useEffect(() => {
-    clock.current = { getNowBeat, getBpm };
-  }, [getNowBeat, getBpm]);
+    clock.current = { getNowBeat, getBpm, getMix };
+  }, [getNowBeat, getBpm, getMix]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -236,7 +243,7 @@ export function Stage({ timeline, getNowBeat, getBpm }: StageProps) {
     let raf = 0;
     const frame = () => {
       const bpm = clock.current.getBpm() || 90;
-      drawFrame(ctx, layout, timeline, clock.current.getNowBeat(), bpm, palette);
+      drawFrame(ctx, layout, timeline, clock.current.getNowBeat(), bpm, clock.current.getMix(), palette);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);

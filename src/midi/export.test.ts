@@ -50,6 +50,11 @@ describe("exportMidi", () => {
     const loud = new Midi(exportMidi([{ ...ev("piano", 60, 0), velocity: 0.9 }], header, { ...NEUTRAL_MIX, gainDb: 6 }));
     expect(loud.tracks[0].notes[0].velocity).toBeLessThanOrEqual(1);
   });
+
+  it("never turns a very quiet note into a silent one", () => {
+    const out = new Midi(exportMidi([{ ...ev("piano", 60, 0), velocity: 0.05 }], header, { ...NEUTRAL_MIX, gainDb: -40 }));
+    expect(out.tracks[0].notes[0].velocity).toBeGreaterThanOrEqual(1 / 127);
+  });
 });
 
 describe("midiFileName", () => {

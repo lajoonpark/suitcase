@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ev, k } from "@/test/helpers";
-import { applyLevers, keepAtDensity, parseLevers } from "./levers";
+import { applyLevers, keepAtDensity, NEUTRAL_MIX, parseLevers, performed } from "./levers";
 
 describe("parseLevers", () => {
   it("parses lever:direction pairs and skips unknown levers and bad tokens", () => {
@@ -58,5 +58,17 @@ describe("keepAtDensity", () => {
     expect(hats.filter((e) => keepAtDensity(e, 0.5)).length).toBe(kept);
     expect(kept).toBeGreaterThan(10);
     expect(kept).toBeLessThan(54);
+  });
+});
+
+describe("performed", () => {
+  it("is what the band actually plays: density drops hats, swing delays offbeats", () => {
+    const mix = { ...NEUTRAL_MIX, density: 0, swing: 0.3 };
+    expect(performed(ev("drums", 42, 0.25), mix)).toBeNull();
+    expect(performed(ev("piano", 60, 0.5), mix)!.startBeat).toBeCloseTo(0.6);
+    expect(performed(ev("piano", 60, 0.25), mix)!.startBeat).toBeCloseTo(0.3);
+    expect(performed(ev("piano", 60, 1), mix)!.startBeat).toBe(1);
+    const e = ev("bass", 40, 2.5);
+    expect(performed(e, NEUTRAL_MIX)).toBe(e);
   });
 });

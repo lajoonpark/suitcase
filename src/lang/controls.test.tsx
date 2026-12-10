@@ -28,6 +28,14 @@ describe("live controls", () => {
     expect(useKnobStore.getState().lastReleaseAt).toBeGreaterThan(before);
   });
 
+  it("grabs a knob when the pointer goes down on it", () => {
+    const knob = screen.getByRole("slider", { name: "loneliness" });
+    const before = useKnobStore.getState().grabbedAt;
+    knob.setPointerCapture = () => {};
+    fireEvent.pointerDown(knob, { pointerId: 1, clientY: 100 });
+    expect(useKnobStore.getState().grabbedAt).toBeGreaterThan(before);
+  });
+
   it("flips a toggle and releases it", () => {
     fireEvent.click(screen.getByRole("switch", { name: "let it resolve hopefully" }));
     expect(useKnobStore.getState().knobs[1].value).toBe(1);

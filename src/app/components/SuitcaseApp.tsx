@@ -42,6 +42,7 @@ export function SuitcaseApp() {
     engine.setOnEnded(() => setEnded(true));
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(applyLevers(s.knobs));
+      if (s.grabbedAt !== prev.grabbedAt) session.holdRewrite();
       if (s.lastReleaseAt !== prev.lastReleaseAt) session.rewrite();
     });
     return () => {
@@ -112,7 +113,12 @@ export function SuitcaseApp() {
 
       <main className={styles.main}>
         <section className={styles.stageWrap} aria-label="Stage">
-          <Stage timeline={timeline} getNowBeat={() => engine.nowBeat()} getBpm={() => engine.bpm()} />
+          <Stage
+            timeline={timeline}
+            getNowBeat={() => engine.nowBeat()}
+            getBpm={() => engine.bpm()}
+            getMix={() => engine.currentMix()}
+          />
           {!hasSong && (
             <div className={styles.emptyState}>
               <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>

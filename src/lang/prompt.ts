@@ -27,9 +27,7 @@ Write root = Song(...) with every part inline in its arrays, one component per l
 1. The Song header (title, bpm, key, scale, bars).
 2. 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes.
 3. DrumPattern lines (repeat one pattern for many bars; use fills sparingly).
-4. Every Chord, in bar order.
-5. Every bass Note, in bar order.
-6. Every piano Note (the melody), in bar order.`;
+4. Then the music bar by bar, because each bar plays as soon as the next one starts: for bar 1, its Chord(s), then its bass Notes, then its piano Notes; then the same for bar 2, and so on. Never go back to an earlier bar.`;
 
 const RULES = [
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",

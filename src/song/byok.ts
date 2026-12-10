@@ -39,4 +39,4 @@ export const composeWithKey: ComposeFn = async function* (req, signal) {
   }
 };
 
-export const NEEDS_KEY_CODES = new Set(["quota", "free_tier_closed", "bad_key"]);
+export const NEEDS_KEY_CODES = new Set(["quota", "free_tier_closed", "bad_key", "no_credits"]);

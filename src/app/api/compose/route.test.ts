@@ -108,6 +108,27 @@ describe("POST /api/compose", () => {
     expect(await res.json()).toMatchObject({ code: "bad_key" });
   });
 
+  it("tells the visitor when their key has no credits", async () => {
+    streamCompletion.mockRejectedValue(new UpstreamError(402, "OpenRouter responded 402"));
+    const res = await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }));
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "no_credits" });
+  });
+
+  it("reports a key OpenRouter forbids as bad_key", async () => {
+    streamCompletion.mockRejectedValue(new UpstreamError(403, "OpenRouter responded 403"));
+    const res = await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }));
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ code: "bad_key" });
+  });
+
+  it("closes the free tier when the server key runs out of credits", async () => {
+    streamCompletion.mockRejectedValue(new UpstreamError(402, "OpenRouter responded 402"));
+    const res = await POST(request({ mode: "new", prompt: "sad" }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "free_tier_closed" });
+  });
+
   it("answers 502 when OpenRouter is down", async () => {
     streamCompletion.mockRejectedValue(new UpstreamError(503, "OpenRouter responded 503"));
     const res = await POST(request({ mode: "new", prompt: "sad" }));

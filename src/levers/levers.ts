@@ -58,3 +58,23 @@ export function keepAtDensity(e: NoteEvent, density: number): boolean {
   if (step % 2 === 0) return true;
   return hash01(e.id) < density;
 }
+
+/** Offbeat 8ths (and 16ths, half as much) are pushed late by `swing` (0..0.5), in beats. */
+export function swingOffset(startBeat: number, swing: number): number {
+  if (swing <= 0) return 0;
+  const frac = Math.round((((startBeat % 1) + 1) % 1) * 100) / 100;
+  if (frac === 0.5) return swing / 3;
+  if (frac === 0.25 || frac === 0.75) return swing / 6;
+  return 0;
+}
+
+/**
+ * The event as the band plays it under this mix: null when density drops it,
+ * moved later when swing applies. Audio and the stage both use this, so what
+ * you see is what you hear.
+ */
+export function performed(e: NoteEvent, mix: MixState): NoteEvent | null {
+  if (!keepAtDensity(e, mix.density)) return null;
+  const offset = swingOffset(e.startBeat, mix.swing);
+  return offset ? { ...e, startBeat: e.startBeat + offset } : e;
+}

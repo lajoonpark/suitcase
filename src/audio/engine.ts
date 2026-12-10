@@ -1,10 +1,10 @@
-import { keepAtDensity, NEUTRAL_MIX } from "@/levers/levers";
+import { NEUTRAL_MIX, performed } from "@/levers/levers";
 import { DRUM_MIDI } from "@/music/expand";
 import { BEATS_PER_BAR, barOf } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { MixState, NoteEvent, SongHeader } from "@/music/types";
 import type { PlaybackEngine } from "@/song/session";
-import { selectDue } from "./schedule";
+import { selectDue, selectLate } from "./schedule";
 
 type ToneModule = typeof import("tone");
 
@@ -12,6 +12,8 @@ type ToneModule = typeof import("tone");
 const TICK_SEC = 0.1;
 /** ...and schedules everything starting within this window (seconds). */
 const HORIZON_SEC = 0.25;
+/** How far back to look for late notes that are still sounding. */
+const LATE_LOOKBACK_BEATS = 16;
 
 const SAMPLE_SETS = {
   piano: {
@@ -47,15 +49,6 @@ interface Voices {
   filter: import("tone").Filter;
   reverb: import("tone").Reverb;
   volume: import("tone").Volume;
-}
-
-/** Offbeat 8ths (and 16ths, half as much) are pushed late by `swing` (0..0.5). */
-function swingOffset(startBeat: number, swing: number): number {
-  if (swing <= 0) return 0;
-  const frac = Math.round((startBeat % 1) * 100) / 100;
-  if (frac === 0.5) return swing / 3;
-  if (frac === 0.25 || frac === 0.75) return swing / 6;
-  return 0;
 }
 
 /**
@@ -145,6 +138,10 @@ export class AudioEngine implements PlaybackEngine {
     const latency = (raw.outputLatency || 0) + (raw.baseLatency || 0);
     const transport = this.tone.getTransport();
     return Math.max(0, transport.getTicksAtTime(this.tone.immediate() - latency) / transport.PPQ);
+  }
+
+  currentMix(): MixState {
+    return this.mix;
   }
 
   bpm(): number {
@@ -239,9 +236,13 @@ export class AudioEngine implements PlaybackEngine {
 
     for (const e of selectDue(timeline.window(beat, horizon), beat, horizon, this.scheduled)) {
       this.scheduled.add(e.id);
-      if (!keepAtDensity(e, this.mix.density)) continue;
-      const at = e.startBeat + swingOffset(e.startBeat, this.mix.swing);
-      this.trigger(e, time + Math.max(0, at - beat) * secPerBeat, e.lengthBeats * secPerBeat);
+      const played = performed(e, this.mix);
+      if (played) this.trigger(played, time + Math.max(0, played.startBeat - beat) * secPerBeat, e.lengthBeats * secPerBeat);
+    }
+    // Notes that arrived just after their start still play for what remains.
+    for (const e of selectLate(timeline.window(beat - LATE_LOOKBACK_BEATS, beat), beat, this.scheduled)) {
+      this.scheduled.add(e.id);
+      this.trigger(e, time, (e.startBeat + e.lengthBeats - beat) * secPerBeat);
     }
 
     const streaming = timeline.completeThroughBar !== Infinity;

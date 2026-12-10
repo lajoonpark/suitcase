@@ -7,7 +7,7 @@
  * Reads OPENROUTER_API_KEY from the environment or .env.local (never printed).
  */
 import { buildMessages } from "../src/lang/prompt";
-import { latestBar, parseProgram, type ParsedProgram } from "../src/lang/parse";
+import { parseProgram, streamBar, type ParsedProgram } from "../src/lang/parse";
 import { expandAll, expandChord, expandNote } from "../src/music/expand";
 import { streamCompletion } from "../src/server/openrouter";
 
@@ -47,7 +47,7 @@ async function runOnce(apiKey: string, model: string, prompt: string): Promise<R
     if (done) break;
     if (!firstAt) firstAt = performance.now();
     text += value;
-    if (!bar1At && latestBar(parseProgram(text, false)) >= 2) bar1At = performance.now();
+    if (!bar1At && streamBar(parseProgram(text, false)) >= 2) bar1At = performance.now();
   }
   const endAt = performance.now();
   const program = parseProgram(text, true);

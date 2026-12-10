@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sadExample } from "./fixtures/sad";
-import { latestBar, parseProgram } from "./parse";
+import { parseProgram, streamBar } from "./parse";
 
 const text = sadExample;
 
@@ -38,12 +38,26 @@ describe("parseProgram", () => {
   });
 });
 
-describe("latestBar", () => {
-  it("is the highest bar any written part starts in (a repeated DrumPattern counts its first bar)", () => {
+describe("streamBar", () => {
+  it("is the bar of the last part written, so a bar counts as done only once the next one starts", () => {
     const lines = text.split("\n");
-    expect(latestBar(parseProgram(lines.slice(0, 5).join("\n") + "\n", false))).toBe(1);
-    expect(latestBar(parseProgram(lines.slice(0, 7).join("\n") + "\n", false))).toBe(2);
-    expect(latestBar(parseProgram(text, true))).toBe(8);
-    expect(latestBar(parseProgram("", false))).toBe(0);
+    const upTo = (n: number) => parseProgram(lines.slice(0, n).join("\n") + "\n", false);
+    expect(streamBar(upTo(5))).toBe(1); // drums only
+    const firstBar2 = lines.findIndex((l) => /^\s*Chord\("\w+", 2,/.test(l));
+    expect(streamBar(upTo(firstBar2))).toBe(1);
+    expect(streamBar(upTo(firstBar2 + 1))).toBe(2);
+    expect(streamBar(parseProgram(text, true))).toBe(8);
+    expect(streamBar(parseProgram("", false))).toBe(0);
+  });
+
+  it("falls back when parts arrive out of bar order (chords for every bar, then bass from bar 1)", () => {
+    const blockOrder = `root = Song("t", 90, "C", "major", 4, [], [
+  Chord("C", 1, 1, 4),
+  Chord("F", 2, 1, 4),
+  Chord("G", 3, 1, 4),
+  Chord("C", 4, 1, 4),
+  Note("bass", "C2", 1, 1, 4),
+`;
+    expect(streamBar(parseProgram(blockOrder, false))).toBe(1);
   });
 });

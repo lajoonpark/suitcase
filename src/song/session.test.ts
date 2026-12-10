@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sadExample } from "@/lang/fixtures/sad";
-import { latestBar, parseProgram } from "@/lang/parse";
+import { parseProgram, streamBar } from "@/lang/parse";
 import type { ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
 import { expandAll } from "@/music/expand";
@@ -51,7 +51,7 @@ describe("SongSession.compose", () => {
     let expected = -1;
     for (let i = 0; i < chunks.length; i++) {
       text += chunks[i];
-      if (latestBar(parseProgram(text, false)) >= 2) {
+      if (streamBar(parseProgram(text, false)) >= 2) {
         expected = i + 1;
         break;
       }
@@ -84,6 +84,33 @@ describe("SongSession.compose", () => {
     await Promise.all([first, second]);
     expect(signals[1].aborted).toBe(false);
     expect(session.source).toBe(sadExample);
+  });
+
+  it("does not call bars finished while parts for them may still be coming", async () => {
+    const timeline = new Timeline();
+    const marks: number[] = [];
+    async function* compose() {
+      yield 'root = Song("t", 90, "C", "major", 4, [], [\n';
+      for (const line of ['Chord("C", 1, 1, 4)', 'Chord("F", 2, 1, 4)', 'Chord("G", 3, 1, 4)', 'Note("bass", "C2", 1, 1, 4)']) {
+        yield `  ${line},\n`;
+        marks.push(timeline.completeThroughBar);
+      }
+    }
+    const session = new SongSession({ timeline, engine: fakeEngine(), compose });
+    await session.compose("sad");
+    // after the chord for bar 3 bars 1-2 look done; the bass going back to bar 1 shows they were not
+    expect(marks).toEqual([0, 1, 2, 0]);
+  });
+
+  it("leaves out parts written past the song's last bar", async () => {
+    async function* compose() {
+      yield program(['Chord("Am", 1, 1, 4)', 'Chord("F", 8, 1, 4)', 'Note("piano", "A4", 9, 1, 1)', 'Note("piano", "A4", 200, 1, 1)']);
+    }
+    const timeline = new Timeline();
+    const session = new SongSession({ timeline, engine: fakeEngine(), compose });
+    await session.compose("sad");
+    expect(timeline.all().some((e) => e.instrument === "piano")).toBe(false);
+    expect(timeline.all().some((e) => e.startBeat >= 28)).toBe(true);
   });
 
   it("surfaces compose errors without throwing", async () => {
@@ -124,6 +151,44 @@ describe("SongSession.compose failures", () => {
   });
 });
 
+describe("SongSession.compose broken streams", () => {
+  beforeEach(() => useKnobStore.getState().setKnobs([]));
+  const firstBars = sadExample.slice(0, sadExample.indexOf('  Chord("G", 4'));
+
+  it("lets the song play out when the stream drops after playback started", async () => {
+    async function* compose() {
+      yield firstBars;
+      throw new TypeError("network error");
+    }
+    const timeline = new Timeline();
+    const engine = fakeEngine();
+    const session = new SongSession({ timeline, engine, compose });
+    await session.compose("sad");
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(session.state).toBe("playing");
+    expect(timeline.completeThroughBar).toBe(Infinity);
+    expect(session.notice).toMatchObject({ code: "network", message: "The connection to the band dropped. Try again." });
+  });
+
+  it("lets the streaming song play out when the next compose is refused", async () => {
+    async function* compose(req: ComposeRequest, signal: AbortSignal) {
+      if (req.prompt === "happy") throw Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" });
+      yield firstBars;
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    }
+    const timeline = new Timeline();
+    const engine = fakeEngine();
+    const session = new SongSession({ timeline, engine, compose });
+    const first = session.compose("sad");
+    while (engine.play.mock.calls.length === 0) await tick();
+    await session.compose("happy");
+    await first;
+    expect(session.state).toBe("playing");
+    expect(timeline.completeThroughBar).toBe(Infinity);
+    expect(session.notice).toMatchObject({ code: "quota" });
+  });
+});
+
 describe("SongSession.rewrite and continue", () => {
   let calls: { req: ComposeRequest; signal: AbortSignal }[];
   let replies: string[][];
@@ -139,6 +204,7 @@ describe("SongSession.rewrite and continue", () => {
       return;
     }
     const chunks = replies.shift() ?? [];
+    if (chunks[0] === "!fail") throw Object.assign(new Error("Too many rewrites"), { status: 429, code: "quota" });
     for (let i = 0; i < chunks.length; i++) {
       if (i === chunks.length - 1) await gate;
       if (signal.aborted) return;
@@ -164,6 +230,7 @@ describe("SongSession.rewrite and continue", () => {
 
   it("debounces releases: one rewrite, 600 ms after the last release", async () => {
     replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
     session.rewrite();
     await vi.advanceTimersByTimeAsync(300);
     session.rewrite();
@@ -174,14 +241,60 @@ describe("SongSession.rewrite and continue", () => {
     const req = calls[1].req;
     expect(req).toMatchObject({ mode: "rewrite", prompt: "sad", fromBar: 2, toBar: 8 });
     expect(req.knobs).toEqual([
-      { label: "loneliness", value: 40 },
+      { label: "loneliness", value: 60 },
       { label: "let it resolve hopefully", value: 0 },
     ]);
     expect(req.context).toContain("Empty Rooms");
   });
 
+  it("does not rewrite when the knobs end up where the song already has them", async () => {
+    session.rewrite(); // a tap: grabbed and let go without turning
+    await vi.advanceTimersByTimeAsync(600);
+    useKnobStore.getState().setValue("loneliness", 60);
+    useKnobStore.getState().setValue("loneliness", 40); // turned and brought back
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("holds off the pending rewrite while a control is grabbed again", async () => {
+    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(400);
+    session.holdRewrite();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(1);
+    session.rewrite(); // let go without turning further: the earlier turn still counts
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("stops a stale rewrite as soon as the knobs change again", async () => {
+    gate = new Promise(() => {});
+    replies.push([program(['Note("piano", "C6", 5, 1, 1)']).slice(0, -3), "\n])\n"]);
+    useKnobStore.getState().setValue("loneliness", 60);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    useKnobStore.getState().setValue("loneliness", 80);
+    session.rewrite();
+    expect(calls[1].signal.aborted).toBe(true);
+  });
+
+  it("retries a failed rewrite with the same knobs", async () => {
+    replies.push(["!fail"], [program(['Note("piano", "C5", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(session.notice).toMatchObject({ code: "quota" });
+    session.rewrite(); // e.g. after the listener adds a key
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls).toHaveLength(3);
+  });
+
   it("swaps rewritten bars in once the stream is done", async () => {
     replies.push([program(['Note("piano", "C6", 5, 1, 1)', 'Note("piano", "D6", 6, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
     session.rewrite();
     await vi.advanceTimersByTimeAsync(600);
     const bar5 = timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi);
@@ -193,6 +306,7 @@ describe("SongSession.rewrite and continue", () => {
     let release!: () => void;
     gate = new Promise((r) => (release = r));
     replies.push([program(['Note("piano", "C6", 5, 1, 1)']).slice(0, -3), "\n])\n"]);
+    useKnobStore.getState().setValue("loneliness", 60);
     session.rewrite();
     await vi.advanceTimersByTimeAsync(600);
     expect(calls).toHaveLength(2);
@@ -200,6 +314,7 @@ describe("SongSession.rewrite and continue", () => {
 
     replies.push([program(['Note("piano", "E6", 7, 1, 1)'])]);
     gate = Promise.resolve();
+    useKnobStore.getState().setValue("loneliness", 70);
     session.rewrite();
     await vi.advanceTimersByTimeAsync(600);
     expect(calls[1].signal.aborted).toBe(true);
@@ -211,10 +326,35 @@ describe("SongSession.rewrite and continue", () => {
 
   it("ignores rewrite events before fromBar", async () => {
     replies.push([program(['Note("piano", "C7", 1, 1, 1)', 'Note("piano", "C6", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
     session.rewrite();
     await vi.advanceTimersByTimeAsync(600);
     expect(timeline.all().some((e) => e.midi === 96)).toBe(false);
     expect(timeline.all().some((e) => e.midi === 84)).toBe(true);
+  });
+
+  it("holds the song open while the next bars are on their way", async () => {
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    replies.push([program(['Chord("Am", 9, 1, 4)'])]);
+    session.continue();
+    expect(timeline.completeThroughBar).toBe(8);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(timeline.completeThroughBar).toBe(Infinity);
+  });
+
+  it("resumes playback when the song ended before the new bars arrived", async () => {
+    let release!: () => void;
+    gate = new Promise((r) => (release = r));
+    replies.push([program(['Chord("Am", 9, 1, 4)', 'Chord("F", 10, 1, 4)'])]);
+    engine.isPlaying.mockReturnValue(true);
+    session.continue();
+    engine.isPlaying.mockReturnValue(false); // the last bar ran out while we waited
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.play).toHaveBeenCalledTimes(2);
+    expect(engine.play).toHaveBeenLastCalledWith(timeline, session.header, 32);
   });
 
   it("keeps going for 8 more bars", async () => {

@@ -15,6 +15,12 @@ describe("useKnobStore", () => {
     expect(useKnobStore.getState().knobs[0].value).toBe(0);
   });
 
+  it("records when a control is grabbed", () => {
+    const before = useKnobStore.getState().grabbedAt;
+    useKnobStore.getState().grab("loneliness");
+    expect(useKnobStore.getState().grabbedAt).toBeGreaterThan(before);
+  });
+
   it("records when a control is released", () => {
     const before = useKnobStore.getState().lastReleaseAt;
     useKnobStore.getState().release("loneliness");

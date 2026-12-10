@@ -39,8 +39,11 @@ function normalizeVelocity(v: number | undefined): number {
   return Math.min(1, Math.max(0, scaled));
 }
 
+/** Longest note or chord, in beats: four bars. */
+const MAX_LENGTH = 16;
+
 function normalizeLength(length: number): number {
-  return Number.isFinite(length) && length > 0 ? length : MIN_LENGTH;
+  return Number.isFinite(length) && length > 0 ? Math.min(length, MAX_LENGTH) : MIN_LENGTH;
 }
 
 /** 0-based start beat, or null when bar/beat is out of range. */
@@ -57,7 +60,7 @@ function makeEvent(instrument: Instrument, midi: number, startBeat: number, leng
 export function expandNote(p: NoteProps): NoteEvent | null {
   const midi = pitchToMidi(p.pitch);
   const start = startOf(p.bar, p.beat);
-  if (midi === null || start === null) return null;
+  if (midi === null || midi < 0 || midi > 127 || start === null) return null;
   return makeEvent(p.instrument, midi, start, normalizeLength(p.length), normalizeVelocity(p.velocity));
 }
 

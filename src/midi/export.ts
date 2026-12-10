@@ -35,7 +35,8 @@ export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixStat
         midi: e.midi,
         ticks: Math.round(e.startBeat * ppq),
         durationTicks: Math.max(1, Math.round(e.lengthBeats * ppq)),
-        velocity: Math.min(1, e.velocity * gain),
+        // Velocity 0 means note-off in MIDI, so the quietest note is 1/127.
+        velocity: Math.min(1, Math.max(1 / 127, e.velocity * gain)),
       });
     }
   }

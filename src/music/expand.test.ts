@@ -25,6 +25,17 @@ describe("expandNote", () => {
     });
   });
 
+  it("caps runaway lengths at four bars", () => {
+    expect(expandNote({ instrument: "piano", pitch: "A4", bar: 1, beat: 1, length: 1e9 })?.lengthBeats).toBe(16);
+    expect(expandChord({ symbol: "Am", bar: 1, beat: 1, length: 1e9 }).every((e) => e.lengthBeats <= 16)).toBe(true);
+  });
+
+  it("skips pitches outside the MIDI range", () => {
+    expect(expandNote({ instrument: "piano", pitch: "B9", bar: 1, beat: 1, length: 1 })).toBeNull();
+    expect(expandNote({ instrument: "piano", pitch: "Cb-1", bar: 1, beat: 1, length: 1 })).toBeNull();
+    expect(expandNote({ instrument: "piano", pitch: "G9", bar: 1, beat: 1, length: 1 })?.midi).toBe(127);
+  });
+
   it("skips beats outside the bar", () => {
     expect(expandNote({ instrument: "piano", pitch: "A4", bar: 1, beat: 5, length: 1 })).toBeNull();
     expect(expandNote({ instrument: "piano", pitch: "A4", bar: 1, beat: 0.5, length: 1 })).toBeNull();

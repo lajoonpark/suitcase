@@ -84,9 +84,16 @@ export async function POST(req: Request): Promise<Response> {
       onUsage,
     });
   } catch (err) {
-    if (byok && err instanceof UpstreamError && err.status === 401) {
+    const status = err instanceof UpstreamError ? err.status : 0;
+    if (byok && (status === 401 || status === 403)) {
       return json(401, { code: "bad_key", message: "OpenRouter didn't accept that key." }, setCookie);
     }
+    if (byok && status === 402) {
+      const message = "Your OpenRouter key has no credits left. Add credits at openrouter.ai or paste another key.";
+      return json(402, { code: "no_credits", message }, setCookie);
+    }
+    // The server key is out of credits: same as the free tier closing for the day.
+    if (status === 402) return json(503, FREE_TIER_CLOSED, setCookie);
     return json(502, { code: "upstream", message: "The music model is unavailable right now." }, setCookie);
   }
 

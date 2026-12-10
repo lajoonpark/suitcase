@@ -10,8 +10,9 @@ const SWEEP_DEG = 270;
 function useControl(label: string, fallback: number) {
   const value = useKnobStore((s) => s.knobs.find((k) => k.label === label)?.value ?? fallback);
   const setValue = useKnobStore((s) => s.setValue);
+  const grab = useKnobStore((s) => s.grab);
   const release = useKnobStore((s) => s.release);
-  return { value, set: (v: number) => setValue(label, v), release: () => release(label) };
+  return { value, set: (v: number) => setValue(label, v), grab: () => grab(label), release: () => release(label) };
 }
 
 function arcPath(r: number, fromDeg: number, toDeg: number): string {
@@ -24,7 +25,7 @@ function arcPath(r: number, fromDeg: number, toDeg: number): string {
 }
 
 export function KnobControl({ label, initial }: { label: string; initial?: number }) {
-  const { value, set, release } = useControl(label, initial ?? 50);
+  const { value, set, grab, release } = useControl(label, initial ?? 50);
   const drag = useRef<{ y: number; value: number } | null>(null);
   const start = -SWEEP_DEG / 2;
   const angle = start + (value / 100) * SWEEP_DEG;
@@ -32,6 +33,7 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { y: e.clientY, value };
+    grab();
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
@@ -49,6 +51,7 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
     else if (e.key === "End") set(100);
     else return;
     e.preventDefault();
+    if (!e.repeat) grab();
   };
   const onKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
     if (["ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft", "PageUp", "PageDown", "Home", "End"].includes(e.key)) release();

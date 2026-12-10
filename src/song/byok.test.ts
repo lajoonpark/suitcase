@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearByokKey, composeWithKey, readByokKey, saveByokKey } from "./byok";
+import { clearByokKey, composeWithKey, NEEDS_KEY_CODES, readByokKey, saveByokKey } from "./byok";
 
 afterEach(() => {
   clearByokKey();
@@ -36,5 +36,11 @@ describe("BYOK", () => {
     });
     expect(readByokKey()).toBeNull();
     vi.restoreAllMocks();
+  });
+});
+
+describe("NEEDS_KEY_CODES", () => {
+  it("asks for a key when the visitor's key has no credits", () => {
+    expect(NEEDS_KEY_CODES.has("no_credits")).toBe(true);
   });
 });

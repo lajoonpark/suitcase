@@ -10,6 +10,8 @@ export interface ParsedProgram {
   chords: ChordProps[];
   notes: NoteProps[];
   errors: string[];
+  /** The bar of the last part statement in the stream (0 before any parts). */
+  lastPartBar: number;
 }
 
 const schema = library.toJSONSchema();
@@ -52,7 +54,7 @@ function toKnob(node: ElementNode): KnobSpec | null {
  * component never reaches the timeline. Never throws.
  */
 export function parseProgram(text: string, complete: boolean): ParsedProgram {
-  const result: ParsedProgram = { header: null, knobs: [], drums: [], chords: [], notes: [], errors: [] };
+  const result: ParsedProgram = { header: null, knobs: [], drums: [], chords: [], notes: [], errors: [], lastPartBar: 0 };
   const usable = complete ? text : text.slice(0, text.lastIndexOf("\n") + 1);
   if (!usable.trim()) return result;
 
@@ -73,21 +75,27 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
     if (knob) result.knobs.push(knob);
   }
   for (const node of elements(root.props.parts)) {
-    if (node.typeName === "DrumPattern") result.drums.push(node.props as DrumPatternProps);
-    else if (node.typeName === "Chord") result.chords.push(node.props as ChordProps);
-    else if (node.typeName === "Note") result.notes.push(node.props as NoteProps);
+    if (node.typeName === "DrumPattern") {
+      result.drums.push(node.props as DrumPatternProps);
+      result.lastPartBar = (node.props as DrumPatternProps).fromBar;
+    } else if (node.typeName === "Chord") {
+      result.chords.push(node.props as ChordProps);
+      result.lastPartBar = (node.props as ChordProps).bar;
+    } else if (node.typeName === "Note") {
+      result.notes.push(node.props as NoteProps);
+      result.lastPartBar = (node.props as NoteProps).bar;
+    }
   }
   return result;
 }
 
 /**
- * How far the stream has got: the highest bar any parsed part starts in
- * (a repeated DrumPattern counts only its first bar). 0 before any parts.
+ * How far the stream has got: the bar of the last part written. The prompt
+ * asks for bar-by-bar order, so every bar before this one is finished. If the
+ * model jumps back (say, bass from bar 1 after all the chords), the position
+ * drops back with it rather than claiming bars whose parts are still missing.
  */
-export function latestBar(p: ParsedProgram): number {
-  let bar = 0;
-  for (const d of p.drums) bar = Math.max(bar, d.fromBar);
-  for (const c of p.chords) bar = Math.max(bar, c.bar);
-  for (const n of p.notes) bar = Math.max(bar, n.bar);
-  return Number.isFinite(bar) ? Math.floor(bar) : 0;
+export function streamBar(p: ParsedProgram): number {
+  const bar = p.lastPartBar;
+  return Number.isFinite(bar) && bar > 0 ? Math.floor(bar) : 0;
 }
