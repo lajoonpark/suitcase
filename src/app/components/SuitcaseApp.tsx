@@ -73,7 +73,7 @@ export function SuitcaseApp() {
     if (!session.header) return;
     setEndedSong(null);
     void engine.start();
-    engine.play(timeline, session.header, 0);
+    engine.play(timeline, session.header);
   };
 
   const keepGoing = () => {

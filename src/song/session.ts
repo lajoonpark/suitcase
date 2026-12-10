@@ -2,7 +2,7 @@ import { parseProgram, streamBar } from "@/lang/parse";
 import type { ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
 import { expandAll } from "@/music/expand";
-import { BEATS_PER_BAR, barOf } from "@/music/pitch";
+import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { NoteEvent, SongHeader } from "@/music/types";
 
@@ -14,6 +14,7 @@ const CONTINUE_BARS = 8;
 
 /** What the session needs from the audio engine (AudioEngine implements it). */
 export interface PlaybackEngine {
+  /** Plays from the silent lead-in bar unless told otherwise. */
   play(timeline: Timeline, header: SongHeader, fromBeat?: number): void;
   stop(): void;
   nowBeat(): number;
@@ -302,7 +303,9 @@ export class SongSession {
     if (!this.header) return;
     this.cancelFollowUp();
     const leadBeats = (REWRITE_LEAD_SEC * engine.bpm()) / 60;
-    const fromBar = barOf(engine.nowBeat() + leadBeats) + 1;
+    // Not playing: the next thing to happen is the whole song from the top.
+    const now = engine.isPlaying() ? engine.nowBeat() : -LEAD_IN_BEATS;
+    const fromBar = Math.max(1, barOf(now + leadBeats) + 1);
     const toBar = this.header.bars;
     if (fromBar > toBar) return;
 
@@ -331,7 +334,8 @@ export class SongSession {
     this.cancelFollowUp();
     const fromBar = this.header.bars + 1;
     const toBar = this.header.bars + CONTINUE_BARS;
-    const resumeBeat = (fromBar - 1) * BEATS_PER_BAR;
+    // If the song has ended by then, its last bar leads into the new ones.
+    const resumeBeat = (fromBar - 1) * BEATS_PER_BAR - LEAD_IN_BEATS;
     let grown = false;
     let resumed = false;
     this.notice = undefined;

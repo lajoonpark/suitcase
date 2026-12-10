@@ -292,6 +292,25 @@ describe("SongSession.rewrite and continue", () => {
     expect(req.context).toContain("Empty Rooms");
   });
 
+  it("rewrites the whole song during the silent bar before it starts", async () => {
+    engine.nowBeat.mockReturnValue(-4);
+    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls[1].req).toMatchObject({ fromBar: 1, toBar: 8 });
+  });
+
+  it("rewrites the whole song once it has ended, ready to be played again", async () => {
+    engine.isPlaying.mockReturnValue(false);
+    engine.nowBeat.mockReturnValue(32.5); // where the last take stopped
+    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
+    useKnobStore.getState().setValue("loneliness", 60);
+    session.rewrite();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(calls[1].req).toMatchObject({ fromBar: 1, toBar: 8 });
+  });
+
   it("does not rewrite when the knobs end up where the song already has them", async () => {
     session.rewrite(); // a tap: grabbed and let go without turning
     await vi.advanceTimersByTimeAsync(600);
@@ -389,7 +408,7 @@ describe("SongSession.rewrite and continue", () => {
     expect(timeline.completeThroughBar).toBe(Infinity);
   });
 
-  it("resumes playback when the song ended before the new bars arrived", async () => {
+  it("resumes playback a bar early when the song ended before the new bars arrived", async () => {
     let release!: () => void;
     gate = new Promise((r) => (release = r));
     replies.push([program(['Chord("Am", 9, 1, 4)', 'Chord("F", 10, 1, 4)'])]);
@@ -399,7 +418,7 @@ describe("SongSession.rewrite and continue", () => {
     release();
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.play).toHaveBeenCalledTimes(2);
-    expect(engine.play).toHaveBeenLastCalledWith(timeline, session.header, 32);
+    expect(engine.play).toHaveBeenLastCalledWith(timeline, session.header, 28);
   });
 
   it("keeps going for 8 more bars", async () => {

@@ -1,6 +1,6 @@
 import { NEUTRAL_MIX, performed } from "@/levers/levers";
 import { DRUM_MIDI } from "@/music/expand";
-import { BEATS_PER_BAR, barOf } from "@/music/pitch";
+import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { MixState, NoteEvent, SongHeader } from "@/music/types";
 import type { PlaybackEngine } from "@/song/session";
@@ -68,6 +68,10 @@ export class AudioEngine implements PlaybackEngine {
   private repeatId: number | null = null;
   private playToken = 0;
   private playing = false;
+  /** The song beat at the transport's zero: songs start before beat 0, and the transport can't. */
+  private origin = -LEAD_IN_BEATS;
+  /** Where the clock stands while nothing plays: before the song, or past its end. */
+  private restBeat = -LEAD_IN_BEATS;
   private endedListener: (() => void) | null = null;
 
   /** Load Tone and the samples. Safe to call before any user gesture. */
@@ -84,7 +88,7 @@ export class AudioEngine implements PlaybackEngine {
     await this.tone!.start();
   }
 
-  play(timeline: Timeline, header: SongHeader, fromBeat = 0): void {
+  play(timeline: Timeline, header: SongHeader, fromBeat = -LEAD_IN_BEATS): void {
     const token = ++this.playToken;
     this.timeline = timeline;
     this.header = header;
@@ -97,6 +101,7 @@ export class AudioEngine implements PlaybackEngine {
   stop(): void {
     this.playToken++;
     this.playing = false;
+    this.restBeat = -LEAD_IN_BEATS;
     if (!this.tone) return;
     const transport = this.tone.getTransport();
     if (this.repeatId !== null) transport.clear(this.repeatId);
@@ -133,11 +138,10 @@ export class AudioEngine implements PlaybackEngine {
   }
 
   nowBeat(): number {
-    if (!this.tone || !this.playing) return 0;
+    if (!this.tone || !this.playing) return this.restBeat;
     const raw = this.tone.getContext().rawContext as AudioContext;
     const latency = (raw.outputLatency || 0) + (raw.baseLatency || 0);
-    const transport = this.tone.getTransport();
-    return Math.max(0, transport.getTicksAtTime(this.tone.immediate() - latency) / transport.PPQ);
+    return Math.max(this.origin, this.beatAt(this.tone.immediate() - latency));
   }
 
   currentMix(): MixState {
@@ -211,11 +215,17 @@ export class AudioEngine implements PlaybackEngine {
     transport.cancel();
     this.scheduled.clear();
     transport.bpm.value = this.header!.bpm * this.mix.tempoScale;
-    transport.ticks = Math.round(fromBeat * transport.PPQ);
+    this.origin = fromBeat;
+    transport.ticks = 0;
     this.repeatId = transport.scheduleRepeat((time) => this.tick(time), TICK_SEC, transport.seconds);
     this.playing = true;
     this.setMix(this.mix);
     transport.start("+0.05");
+  }
+
+  private beatAt(time: number): number {
+    const transport = this.tone!.getTransport();
+    return this.origin + transport.getTicksAtTime(time) / transport.PPQ;
   }
 
   private endBeat(): number {
@@ -229,7 +239,7 @@ export class AudioEngine implements PlaybackEngine {
     const timeline = this.timeline;
     if (!timeline || !this.playing) return;
     const transport = Tone.getTransport();
-    const beat = transport.getTicksAtTime(time) / transport.PPQ;
+    const beat = this.beatAt(time);
     const bpm = transport.bpm.getValueAtTime(time);
     const secPerBeat = 60 / bpm;
     const horizon = beat + HORIZON_SEC / secPerBeat;
@@ -251,8 +261,10 @@ export class AudioEngine implements PlaybackEngine {
       if (next > timeline.completeThroughBar) timeline.holdBar(next);
     } else if (beat >= this.endBeat() + 0.5) {
       this.playing = false;
+      this.restBeat = beat;
       Tone.getDraw().schedule(() => {
         this.stop();
+        this.restBeat = beat; // stay past the end, so the glass is clear until it is played again
         this.endedListener?.();
       }, time);
     }

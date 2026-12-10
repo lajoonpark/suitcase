@@ -176,3 +176,9 @@ The exact drawings, spacing, easing and sizes, how the art is split into files, 
 - **The drawings may not be good enough.** Illustration in code is the hard part. That's why the look check comes first.
 - **The glass gets shorter** than today's note area, so notes have less room to fall. Check at the look check that the music is still easy to read ahead; if not, shrink the desk.
 - **A busy scene behind bright notes.** Judge it with a dense song, not just a sparse one.
+
+## Added after the look check
+
+- **Notes fly in.** Each note leaps from the instrument that plays it and lands in its place on the glass, up to 0.9 s in the air and always down before it sounds. A note is thrown only once the AI has written it. With reduced motion it fades in where it belongs.
+- **One silent bar first.** Every song starts a bar early, so the first notes fly in too. "Keep going" after the end replays the last bar as its run-up.
+- **No accidental drum solos.** Parts play wherever the model writes them. If only drums come back, the app asks once more before playing them.
