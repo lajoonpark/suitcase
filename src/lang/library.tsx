@@ -122,7 +122,7 @@ export const library = createLibrary({
       components: ["Song"],
       notes: [
         "Write root = Song(...) first, with every part inline, one component per line.",
-        "Writing order inside Song: knobs, then DrumPattern, then all Chords, then all bass Notes, then all piano (melody) Notes.",
+        "Writing order inside Song: knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes.",
       ],
     },
     {

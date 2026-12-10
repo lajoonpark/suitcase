@@ -1,7 +1,7 @@
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 
-/** Used when SUITCASE_MODEL is unset; replaced by the benchmark winner. */
-export const DEFAULT_MODEL = "google/gemini-2.5-flash";
+/** Used when SUITCASE_MODEL is unset. Not benchmarked yet (docs/model-benchmark.md). */
+export const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -54,6 +54,8 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
       stream: true,
       temperature: 0.8,
       max_tokens: 6000,
+      // Thinking first would delay the music and eat into max_tokens.
+      reasoning: { effort: "none" },
       provider: { sort: "throughput" },
       usage: { include: true },
     }),

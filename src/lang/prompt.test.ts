@@ -10,6 +10,12 @@ describe("buildMessages", () => {
     expect(user.content).toContain("sad");
   });
 
+  it("gives one writing order: bar by bar, with no instruction to write a whole part first", () => {
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    expect(system).toContain("bar by bar");
+    expect(system).not.toMatch(/then all (Chords|bass|piano)/i);
+  });
+
   it("never shows the model the invalid fixture note", () => {
     expect(buildMessages({ mode: "new", prompt: "sad" })[0].content).not.toContain('"H4"');
   });

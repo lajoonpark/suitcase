@@ -45,6 +45,13 @@ describe("streamCompletion", () => {
     expect(init.headers.Authorization).toBe("Bearer k");
   });
 
+  it("turns reasoning off, so the music starts right away and thinking cannot use up max_tokens", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse(["[DONE]"]));
+    vi.stubGlobal("fetch", fetchMock);
+    await readAll(await streamCompletion({ apiKey: "k", model: "m", messages }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning).toEqual({ effort: "none" });
+  });
+
   it("rejects with UpstreamError on a non-2xx status", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 401 })));
     const err = await streamCompletion({ apiKey: "bad", model: "m", messages }).catch((e) => e);
