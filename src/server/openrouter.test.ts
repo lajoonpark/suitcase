@@ -52,6 +52,30 @@ describe("streamCompletion", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning).toEqual({ effort: "none" });
   });
 
+  it("stays away from the host that cuts answers off at a repeating drum pattern", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse(["[DONE]"]));
+    vi.stubGlobal("fetch", fetchMock);
+    await readAll(await streamCompletion({ apiKey: "k", model: "m", messages }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).provider).toEqual({ sort: "throughput", ignore: ["particle-ai"] });
+  });
+
+  it("errors the stream when the answer was cut off, instead of passing half a song on as a whole one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        sseResponse([
+          '{"choices":[{"delta":{"content":"DrumPattern(1, 2, "},"finish_reason":null}]}',
+          '{"choices":[{"delta":{"content":""},"finish_reason":"length"}]}',
+          '{"choices":[{"delta":{"content":""},"finish_reason":"length"}],"usage":{"cost":0.002,"completion_tokens":333}}',
+        ]),
+      ),
+    );
+    const onUsage = vi.fn();
+    const stream = await streamCompletion({ apiKey: "k", model: "m", messages, onUsage });
+    await expect(readAll(stream)).rejects.toMatchObject({ message: expect.stringMatching(/cut off/) });
+    expect(onUsage).toHaveBeenCalledWith({ costUsd: 0.002, completionTokens: 333 }); // it still costs money
+  });
+
   it("rejects with UpstreamError on a non-2xx status", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 401 })));
     const err = await streamCompletion({ apiKey: "bad", model: "m", messages }).catch((e) => e);
