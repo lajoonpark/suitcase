@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseLevers } from "./levers";
+import { ev, k } from "@/test/helpers";
+import { applyLevers, keepAtDensity, parseLevers } from "./levers";
 
 describe("parseLevers", () => {
   it("parses lever:direction pairs and skips unknown levers and bad tokens", () => {
@@ -7,5 +8,55 @@ describe("parseLevers", () => {
       { lever: "tempo", dir: -1 },
       { lever: "space", dir: 1 },
     ]);
+  });
+});
+
+describe("applyLevers", () => {
+  it("is neutral with every knob centred", () => {
+    const neutral = applyLevers([{ kind: "knob", label: "x", value: 50, levers: parseLevers("tempo:-") }]);
+    expect(neutral).toMatchObject({ tempoScale: 1, gainDb: 0, reverbWet: 0.3, swing: 0, density: 1 });
+    expect(neutral.filterHz).toBeCloseTo(600 * Math.sqrt(20000 / 600));
+  });
+
+  it("maps a maxed knob onto its levers", () => {
+    const lonely = applyLevers([
+      { kind: "knob", label: "loneliness", value: 100, levers: parseLevers("tempo:-,density:-") },
+    ]);
+    expect(lonely.tempoScale).toBeCloseTo(Math.SQRT1_2);
+    expect(lonely.density).toBe(0.5);
+  });
+
+  it("clamps two knobs pushing the same lever", () => {
+    expect(applyLevers([k("a", 100, "space:+"), k("b", 100, "space:+")]).reverbWet).toBeCloseTo(0.5);
+  });
+
+  it("applies a toggle fully when on and not at all when off", () => {
+    const on = applyLevers([{ kind: "toggle", label: "t", value: 1, levers: parseLevers("loudness:+,swing:+") }]);
+    expect(on).toMatchObject({ gainDb: 6, swing: 0.5 });
+    const off = applyLevers([{ kind: "toggle", label: "t", value: 0, levers: parseLevers("loudness:+") }]);
+    expect(off.gainDb).toBe(0);
+  });
+
+  it("darkens the filter as brightness goes down", () => {
+    expect(applyLevers([k("dark", 0, "brightness:+")]).filterHz).toBeCloseTo(600);
+    expect(applyLevers([k("bright", 100, "brightness:+")]).filterHz).toBeCloseTo(20000);
+  });
+});
+
+describe("keepAtDensity", () => {
+  it("thins only off-beat hats", () => {
+    expect(keepAtDensity(ev("drums", 42, 0.25), 0)).toBe(false); // odd step at density 0
+    expect(keepAtDensity(ev("drums", 42, 0.5), 0)).toBe(true); // even step
+    expect(keepAtDensity(ev("piano", 60, 0.25), 0)).toBe(true);
+    expect(keepAtDensity(ev("drums", 38, 0.25), 0)).toBe(true);
+    expect(keepAtDensity(ev("drums", 42, 0.25), 1)).toBe(true);
+  });
+
+  it("is deterministic", () => {
+    const hats = Array.from({ length: 64 }, (_, i) => ev("drums", 42, i * 0.5 + 0.25));
+    const kept = hats.filter((e) => keepAtDensity(e, 0.5)).length;
+    expect(hats.filter((e) => keepAtDensity(e, 0.5)).length).toBe(kept);
+    expect(kept).toBeGreaterThan(10);
+    expect(kept).toBeLessThan(54);
   });
 });
