@@ -28,7 +28,7 @@ interface StageProps {
 const MAX_NOTE_BEATS = 16;
 /** Hit glow lasts this many seconds after a note lands. */
 const SPARK_SEC = 0.35;
-const PAD_LABELS: Record<number, string> = { [DRUM_MIDI.kick]: "KICK", [DRUM_MIDI.snare]: "SNARE", [DRUM_MIDI.hat]: "HAT" };
+const PAD_LABELS: Record<number, string> = { [DRUM_MIDI.kick]: "Kick", [DRUM_MIDI.snare]: "Snare", [DRUM_MIDI.hat]: "Hat" };
 
 interface Layout {
   width: number;
@@ -151,9 +151,9 @@ function drawFrame(
 
   // Hit line
   const line = ctx.createLinearGradient(0, 0, width, 0);
-  line.addColorStop(0, "rgba(255,181,71,0)");
-  line.addColorStop(0.5, "rgba(255,181,71,0.55)");
-  line.addColorStop(1, "rgba(255,181,71,0)");
+  line.addColorStop(0, "rgba(224,165,74,0)");
+  line.addColorStop(0.5, "rgba(224,165,74,0.55)");
+  line.addColorStop(1, "rgba(224,165,74,0)");
   ctx.fillStyle = line;
   ctx.fillRect(0, fallHeight - 1, width, 2);
 
@@ -198,7 +198,7 @@ function drawFrame(
     ctx.stroke();
     ctx.fillStyle = level > 0 ? palette.bg : palette.ink;
     ctx.globalAlpha = 0.8;
-    ctx.font = `600 ${Math.max(8, Math.min(11, lane.w / 6))}px system-ui, sans-serif`;
+    ctx.font = `500 ${Math.max(9, Math.min(12, lane.w / 5))}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(PAD_LABELS[midi] ?? "", pad.x + pad.w / 2, pad.y + pad.h / 2);

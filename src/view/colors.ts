@@ -9,7 +9,7 @@ export const INSTRUMENT_COLOR_VARS: Record<Instrument, string> = {
 };
 
 const FALLBACK: Record<Instrument, string> = {
-  piano: "#ffb547",
+  piano: "#f2b24f",
   guitar: "#3fd8c4",
   bass: "#a184ff",
   drums: "#ff6f7d",

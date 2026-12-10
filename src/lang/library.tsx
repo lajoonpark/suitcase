@@ -105,7 +105,7 @@ export const Song = defineComponent({
       <header className="song-header">
         <h2 className="song-title">{props.title}</h2>
         <p className="song-meta">
-          {props.key} {props.scale} · {props.bpm} BPM · {props.bars} bars
+          {props.key} {props.scale}, {props.bpm} BPM, {props.bars} bars
         </p>
       </header>
       <div className="knob-row">{renderNode(props.knobs)}</div>

@@ -4,15 +4,18 @@
   --stage-bg: #0a0b12;
   --stage-bg-2: #12101f;
   --stage-grid: rgba(255, 255, 255, 0.045);
-  --surface: #14131f;
-  --surface-2: #1c1a2b;
+  --surface: #17111c; /* the case lining */
+  --surface-2: #221a29;
   --line: rgba(255, 255, 255, 0.09);
   --ink: #efeaf8;
   --ink-dim: #a29cb5;
   --ink-faint: #6d6784;
-  --accent: #ffb547;
+  --accent: #e0a54a; /* brass, like the latches */
+  --stitch: rgba(224, 165, 74, 0.28);
+  --tag-paper: #ece2cc;
+  --tag-ink: #2a1f17;
 
-  --color-piano: #ffb547;
+  --color-piano: #f2b24f;
   --color-guitar: #3fd8c4;
   --color-bass: #a184ff;
   --color-drums: #ff6f7d;
@@ -59,23 +62,48 @@ a {
   gap: 18px;
 }
 
+/* The song header is a luggage tag hanging off the case. */
+.song-header {
+  position: relative;
+  margin-left: 14px;
+  padding: 14px 16px 14px 30px;
+  background: var(--tag-paper);
+  color: var(--tag-ink);
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  transform: rotate(-1.2deg);
+}
+
+.song-header::before {
+  /* the punched hole */
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
 .song-title {
   font-family: var(--font-display), Georgia, serif;
   font-weight: 400;
   font-size: 28px;
-  line-height: 1.1;
+  line-height: 1.05;
 }
 
 .song-meta {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 13px;
-  color: var(--ink-dim);
+  color: #5b4a3c;
   font-variant-numeric: tabular-nums;
 }
 
 .knob-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 18px 12px;
 }
 
@@ -120,7 +148,7 @@ a {
 
 .knob-value {
   stroke: var(--accent);
-  filter: drop-shadow(0 0 4px rgba(255, 181, 71, 0.55));
+  filter: drop-shadow(0 0 4px rgba(224, 165, 74, 0.55));
 }
 
 .knob-face {
@@ -157,7 +185,7 @@ a {
 }
 
 .toggle[aria-checked="true"] {
-  background: rgba(255, 181, 71, 0.2);
+  background: rgba(224, 165, 74, 0.2);
   border-color: var(--accent);
 }
 
@@ -173,8 +201,8 @@ a {
 }
 
 .control-value {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
 }
 

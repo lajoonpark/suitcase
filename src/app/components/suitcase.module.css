@@ -33,7 +33,7 @@
   font-family: var(--font-display), Georgia, serif;
   font-style: italic;
   font-size: 17px;
-  color: var(--accent);
+  color: var(--ink-dim);
 }
 
 .promptBar {
@@ -72,7 +72,7 @@
   border: 0;
   border-radius: 12px;
   background: var(--accent);
-  color: #1a1206;
+  color: #1d1307;
   font: inherit;
   font-weight: 600;
   font-size: 15px;
@@ -165,13 +165,16 @@
   color: var(--color-drums);
 }
 
+/* The case's lining, with a stitched seam just inside the edge. */
 .panel {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 20px;
+  padding: 24px 22px;
   border-left: 1px solid var(--line);
   background: var(--surface);
+  outline: 1px dashed var(--stitch);
+  outline-offset: -9px;
   overflow-y: auto;
 }
 
@@ -334,4 +337,31 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--ink-faint);
+}
+
+@media (min-width: 821px) and (max-width: 1040px) {
+  .main {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+}
+
+/* Phones in landscape: give the stage the height. */
+@media (max-height: 520px) and (min-width: 821px) {
+  .topBar {
+    padding: 8px 16px;
+  }
+  .wordmark {
+    font-size: 24px;
+  }
+  .tagline {
+    display: none;
+  }
+  .promptInput,
+  .composeButton {
+    height: 38px;
+  }
+  .panel {
+    padding: 18px 16px;
+    gap: 14px;
+  }
 }
