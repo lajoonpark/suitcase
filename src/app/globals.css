@@ -1,13 +1,24 @@
+/* Suitcase: always a dark stage. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+  color-scheme: dark;
+  --stage-bg: #0a0b12;
+  --stage-bg-2: #12101f;
+  --stage-grid: rgba(255, 255, 255, 0.045);
+  --surface: #14131f;
+  --surface-2: #1c1a2b;
+  --line: rgba(255, 255, 255, 0.09);
+  --ink: #efeaf8;
+  --ink-dim: #a29cb5;
+  --ink-faint: #6d6784;
+  --accent: #ffb547;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-piano: #ffb547;
+  --color-guitar: #3fd8c4;
+  --color-bass: #a184ff;
+  --color-drums: #ff6f7d;
+
+  --key-white: #e8e4ee;
+  --key-black: #1d1b29;
 }
 
 html {
@@ -24,9 +35,9 @@ body {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+  color: var(--ink);
+  background: var(--stage-bg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -39,11 +50,4 @@ body {
 
 a {
   color: inherit;
-  text-decoration: none;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
 }
