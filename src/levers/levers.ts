@@ -16,19 +16,20 @@ export function parseLevers(s: string): LeverPull[] {
 
 const clamp1 = (x: number) => Math.min(1, Math.max(-1, x)) + 0; // + 0 turns -0 into 0
 
-/** Turn the current controls into mix settings the audio engine understands, without the AI. */
-export function applyLevers(knobs: KnobSpec[]): MixState {
+/** How far the current controls push each lever in total, -1..1. */
+export function leverSums(knobs: KnobSpec[]): Record<Lever, number> {
   const sums: Record<Lever, number> = { tempo: 0, loudness: 0, brightness: 0, space: 0, swing: 0, density: 0 };
   for (const knob of knobs) {
     const offset = knob.kind === "knob" ? (knob.value - 50) / 50 : knob.value ? 1 : 0;
     for (const { lever, dir } of knob.levers) sums[lever] += offset * dir;
   }
-  const t = clamp1(sums.tempo);
-  const l = clamp1(sums.loudness);
-  const b = clamp1(sums.brightness);
-  const s = clamp1(sums.space);
-  const w = clamp1(sums.swing);
-  const d = clamp1(sums.density);
+  for (const lever of LEVERS) sums[lever] = clamp1(sums[lever]);
+  return sums;
+}
+
+/** Turn the current controls into mix settings the audio engine understands, without the AI. */
+export function applyLevers(knobs: KnobSpec[]): MixState {
+  const { tempo: t, loudness: l, brightness: b, space: s, swing: w, density: d } = leverSums(knobs);
   return {
     tempoScale: 2 ** (0.5 * t),
     gainDb: 6 * l,

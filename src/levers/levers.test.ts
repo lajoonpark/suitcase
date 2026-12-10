@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ev, k } from "@/test/helpers";
-import { applyLevers, keepAtDensity, NEUTRAL_MIX, parseLevers, performed } from "./levers";
+import { applyLevers, keepAtDensity, leverSums, NEUTRAL_MIX, parseLevers, performed } from "./levers";
 
 describe("parseLevers", () => {
   it("parses lever:direction pairs and skips unknown levers and bad tokens", () => {
@@ -70,5 +70,12 @@ describe("performed", () => {
     expect(performed(ev("piano", 60, 1), mix)!.startBeat).toBe(1);
     const e = ev("bass", 40, 2.5);
     expect(performed(e, NEUTRAL_MIX)).toBe(e);
+  });
+});
+
+describe("leverSums", () => {
+  it("adds up what every control pulls, clamped to the lever's travel", () => {
+    const sums = leverSums([k("loneliness", 100, "tempo:-,space:+"), k("ache", 75, "space:+,brightness:-")]);
+    expect(sums).toEqual({ tempo: -1, loudness: 0, brightness: -0.5, space: 1, swing: 0, density: 0 });
   });
 });
