@@ -1,0 +1,55 @@
+export type Instrument = "piano" | "guitar" | "bass" | "drums";
+
+export const INSTRUMENTS: readonly Instrument[] = ["piano", "guitar", "bass", "drums"];
+
+/** One scheduled sound. `id = ${instrument}:${midi}:${startBeat}`. */
+export interface NoteEvent {
+  id: string;
+  instrument: Instrument;
+  midi: number;
+  /** 0-based, in beats from the start of the song (4/4). */
+  startBeat: number;
+  lengthBeats: number;
+  /** 0..1 */
+  velocity: number;
+  /** Placeholder generated while the AI falls behind playback. */
+  filler?: boolean;
+}
+
+export interface SongHeader {
+  title: string;
+  bpm: number;
+  key: string;
+  scale: string;
+  bars: number;
+}
+
+export type Lever = "tempo" | "loudness" | "brightness" | "space" | "swing" | "density";
+
+export const LEVERS: readonly Lever[] = ["tempo", "loudness", "brightness", "space", "swing", "density"];
+
+export interface LeverPull {
+  lever: Lever;
+  dir: 1 | -1;
+}
+
+export interface KnobSpec {
+  kind: "knob" | "toggle";
+  label: string;
+  /** knob 0..100, toggle 0 | 1 */
+  value: number;
+  levers: LeverPull[];
+}
+
+export interface MixState {
+  tempoScale: number;
+  gainDb: number;
+  filterHz: number;
+  reverbWet: number;
+  swing: number;
+  density: number;
+}
+
+export function eventId(instrument: Instrument, midi: number, startBeat: number): string {
+  return `${instrument}:${midi}:${startBeat}`;
+}
