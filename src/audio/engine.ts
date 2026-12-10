@@ -1,10 +1,10 @@
 import { NEUTRAL_MIX, performed } from "@/levers/levers";
 import { DRUM_MIDI } from "@/music/expand";
-import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
+import { BEATS_PER_BAR, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { MixState, NoteEvent, SongHeader } from "@/music/types";
 import type { PlaybackEngine } from "@/song/session";
-import { selectDue, selectLate } from "./schedule";
+import { barToHold, selectDue, selectLate } from "./schedule";
 
 type ToneModule = typeof import("tone");
 
@@ -257,8 +257,8 @@ export class AudioEngine implements PlaybackEngine {
 
     const streaming = timeline.completeThroughBar !== Infinity;
     if (streaming) {
-      const next = barOf(beat) + 1;
-      if (next > timeline.completeThroughBar) timeline.holdBar(next);
+      const bar = barToHold(beat, secPerBeat, timeline.completeThroughBar);
+      if (bar !== null) timeline.holdBar(bar);
     } else if (beat >= this.endBeat() + 0.5) {
       this.playing = false;
       this.restBeat = beat;

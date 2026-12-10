@@ -1,16 +1,33 @@
-import { parseProgram, streamBar } from "@/lang/parse";
-import type { ComposeRequest } from "@/lang/prompt";
+import { formatBars } from "@/lang/format";
+import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
+import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
-import type { NoteEvent, SongHeader } from "@/music/types";
+import type { SongHeader } from "@/music/types";
 
-/** Wait this long after the last knob release before asking the AI to rewrite. */
-export const REWRITE_DEBOUNCE_MS = 600;
-/** Leave this much time (seconds) for the rewrite to arrive before its first bar plays. */
-const REWRITE_LEAD_SEC = 1.5;
-const CONTINUE_BARS = 8;
+/** Wait this long after the last knob release before asking for new bars. */
+export const STEER_DEBOUNCE_MS = 600;
+/** The next section is asked for when the music left is down to the time writing takes plus this. */
+const MARGIN_SEC = 1.5;
+/** A section must last at least this long, or the band would catch up with the writing. */
+const MIN_SECTION_SEC = 3;
+/** How long a section takes to write, until we have seen one written. */
+const FIRST_GUESS_SEC = 2;
+/** A bar this close can no longer be written in time. */
+const TOO_LATE_SEC = 0.5;
+const POLL_MS = 100;
+const RETRY_MS = 800;
+const MAX_TRIES = 3;
+/** The model is reminded of the song's first bars and its most recent ones. */
+const OPENING_MEMORY = 4;
+const RECENT_MEMORY = 8;
+const MEMORY_CHARS = 12_000;
+const ENDING_BARS = 2;
+
+/** Failures that asking again won't fix. */
+const REFUSALS = new Set(["quota", "free_tier_closed", "bad_key", "no_credits", "bad_request"]);
 
 /** What the session needs from the audio engine (AudioEngine implements it). */
 export interface PlaybackEngine {
@@ -34,11 +51,30 @@ export interface SessionError {
 
 export type SessionState = "idle" | "streaming" | "playing" | "error";
 
+/** The model's answer, exactly as it is arriving. */
+export interface Writing {
+  fromBar: number;
+  toBar: number;
+  text: string;
+  done: boolean;
+}
+
 interface Deps {
   timeline: Timeline;
   engine: PlaybackEngine;
   compose: ComposeFn;
 }
+
+interface Section {
+  mode: "next" | "ending";
+  fromBar: number;
+  toBar: number;
+  controller: AbortController;
+  /** Some of its music has arrived. */
+  landed: boolean;
+}
+
+type Listener = () => void;
 
 function toSessionError(err: unknown): SessionError {
   const e = err as Partial<SessionError> & { message?: string };
@@ -58,43 +94,64 @@ function knobKey(knobs: { label: string; value: number }[]): string {
   return JSON.stringify(knobs.map((k) => [k.label, k.value]));
 }
 
-/** Orchestrates one song at a time: compose, (later) rewrite and continue. */
+const subscriber = (set: Set<Listener>) => (fn: Listener) => {
+  set.add(fn);
+  return () => {
+    set.delete(fn);
+  };
+};
+
+/**
+ * One song at a time, written while it plays. The opening request brings the
+ * title, the knobs and the first bars. From then on the next few bars are asked
+ * for only when the band is about to need them, so they can follow the knobs
+ * and whatever the listener has said by then.
+ */
 export class SongSession {
   state: SessionState = "idle";
-  /** The original program; the knob panel renders this. */
+  /** The opening program; the knob panel renders this. */
   source = "";
   prompt = "";
   header: SongHeader | null = null;
   error?: SessionError;
   /** Bumped on every observable change (for useSyncExternalStore). */
   version = 0;
-
   /** A request failed but the current song keeps playing. */
   notice?: SessionError;
   /** The prompt of a compose that failed, to retry after a key is added. */
   retryPrompt: string | null = null;
+  /** The song goes on: more bars will be written when they are needed. */
+  live = false;
+  /** The listener has ended the song: it closes with the ending. */
+  ending = false;
+  /** What the model is writing, or wrote last. Has its own subscription: it changes with every chunk. */
+  writing: Writing | null = null;
+  /** The last thing the listener told the band mid-song. */
+  direction: string | undefined;
 
   private composeAbort: AbortController | null = null;
-  private followUpAbort: AbortController | null = null;
-  private followUpCancel: (() => void) | null = null;
-  private rewriteTimer: ReturnType<typeof setTimeout> | null = null;
-  private pendingRewrite = false;
-  private latestRewrite = "";
-  private followUpMode: "rewrite" | "continue" | null = null;
-  /** The knob values the music reflects, or is being rewritten to. */
+  private section: Section | null = null;
+  private pump: ReturnType<typeof setInterval> | null = null;
+  private knobTimer: ReturnType<typeof setTimeout> | null = null;
+  private steerNext = false;
+  private tries = 0;
+  private retryAt = 0;
+  private writingSec = FIRST_GUESS_SEC;
+  /** Set while a song that had ended waits for its next bar, to play on from there. */
+  private resumeAtBar: number | null = null;
+  /** Every bar written so far, as clean OpenUI Lang lines. */
+  private written = new Map<number, string[]>();
+  /** The knob values the latest bars were asked for with. */
   private settledKnobs = "";
-  private listeners = new Set<() => void>();
+  private listeners = new Set<Listener>();
+  private writingListeners = new Set<Listener>();
 
   constructor(private deps: Deps) {}
 
-  subscribe = (fn: () => void): (() => void) => {
-    this.listeners.add(fn);
-    return () => {
-      this.listeners.delete(fn);
-    };
-  };
-
+  subscribe = subscriber(this.listeners);
   getVersion = (): number => this.version;
+  subscribeWriting = subscriber(this.writingListeners);
+  getWriting = (): Writing | null => this.writing;
 
   /**
    * Compose a new song. The current song keeps playing until the first chunk
@@ -103,8 +160,8 @@ export class SongSession {
    */
   async compose(prompt: string): Promise<void> {
     this.composeAbort?.abort();
-    this.cancelFollowUp();
-    this.pendingRewrite = false;
+    this.dropSection();
+    this.knobGrabbed();
     const controller = new AbortController();
     this.composeAbort = controller;
     const { timeline, engine, compose } = this.deps;
@@ -125,243 +182,367 @@ export class SongSession {
       timeline.clear();
       useKnobStore.getState().setKnobs([]);
       this.prompt = prompt;
+      this.direction = undefined;
       this.source = "";
       this.header = null;
-      this.latestRewrite = "";
       this.retryPrompt = null;
+      this.live = false;
+      this.ending = false;
+      this.resumeAtBar = null;
+      this.written.clear();
     };
-    const hasMelodicParts = () => timeline.all().some((e) => e.instrument !== "drums");
     const absorb = (done: boolean, lastTry = false) => {
       const program = parseProgram(this.source, done);
-      if (program.header && !this.header) this.header = program.header;
+      if (program.header && !this.header) this.header = { ...program.header, bars: OPENING_BARS };
       if (!knobsFinal) {
         const partsStarted = program.drums.length + program.chords.length + program.notes.length > 0;
         if (program.knobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(program.knobs);
         knobsFinal = partsStarted || done;
         if (knobsFinal) this.settledKnobs = knobKey(program.knobs);
       }
-      const bars = this.header?.bars ?? Infinity;
-      timeline.add(expandAll(program).filter((e) => barOf(e.startBeat) <= bars));
-      timeline.markStreamPosition(streamBar(program), done);
-      const playable = hasMelodicParts() || (lastTry && timeline.all().length > 0);
+      timeline.add(expandAll(program).filter((e) => barOf(e.startBeat) <= OPENING_BARS));
+      timeline.markStreamPosition(done ? OPENING_BARS + 1 : Math.min(streamBar(program), OPENING_BARS + 1), false);
+      const playable = timeline.all().some((e) => e.instrument !== "drums") || (lastTry && timeline.all().length > 0);
       if (!playing && this.header && timeline.completeThroughBar >= 1 && playable) {
         playing = true;
         engine.play(timeline, this.header);
       }
+      this.show(1, OPENING_BARS, this.source, done);
+      if (done) this.remember(program, 1, OPENING_BARS);
     };
 
     try {
-      // Now and then the model writes the drums and nothing else. Ask once more
-      // before playing that; twice in a row, take it as what was asked for.
+      // One more try when the answer breaks off before it can be played, or is
+      // only drums. Drums twice in a row are taken as what was asked for.
       for (const lastTry of [false, true]) {
         if (lastTry) begin();
-        for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
-          if (controller.signal.aborted) return;
-          if (!started) begin();
-          this.source += chunk;
-          absorb(false);
-          this.changed();
+        const askedAt = performance.now();
+        try {
+          for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
+            if (controller.signal.aborted) return;
+            if (!started) begin();
+            this.source += chunk;
+            absorb(false);
+            this.changed();
+          }
+        } catch (err) {
+          const refused = REFUSALS.has(toSessionError(err).code);
+          if (controller.signal.aborted || playing || !started || refused || lastTry) throw err;
+          continue;
         }
         if (controller.signal.aborted) return;
         if (!started) begin();
         absorb(true, lastTry);
-        if (playing || timeline.all().length === 0) break;
+        this.writingSec = (performance.now() - askedAt) / 1000;
+        if (playing || !this.header) break;
       }
       this.state = this.header && playing ? "playing" : "error";
       if (this.state === "error") {
         this.error = { status: 0, code: "empty", message: "The model did not write a song. Try again." };
         this.retryPrompt = prompt;
+      } else {
+        this.goLive();
       }
     } catch (err) {
       if (controller.signal.aborted) return;
-      this.retryPrompt = prompt;
       const error = toSessionError(err);
-      // A song left half-written (by this stream or the one it replaced) plays out what it has.
-      if (!started && previousState === "streaming") timeline.markStreamPosition(0, true);
-      if (started && playing) timeline.markStreamPosition(0, true);
-      if (!started && previousState && (previousState !== "streaming" || engine.isPlaying())) {
-        this.state = previousState === "streaming" ? "playing" : previousState;
-        this.notice = error;
-      } else if (started && playing) {
+      if (started ? playing : previousState === "streaming" && engine.isPlaying()) {
+        // The opening broke off, but the band is playing: write on from the bars it has.
         this.state = "playing";
+        if (!started) this.notice = error;
+        this.setBars(Math.max(1, timeline.completeThroughBar));
+        this.remember(parseProgram(this.source, true), 1, this.header!.bars);
+        this.goLive();
+      } else if (!started && previousState && previousState !== "streaming") {
+        this.state = previousState; // the song that was playing goes on as before
         this.notice = error;
       } else {
         this.state = "error";
         this.error = error;
       }
+      if (!started || !playing) this.retryPrompt = prompt;
     } finally {
       if (this.composeAbort === controller) this.composeAbort = null;
-      if (!controller.signal.aborted) {
-        this.changed();
-        if (this.pendingRewrite && this.state === "playing") this.rewrite();
-      }
+      if (!controller.signal.aborted) this.changed();
     }
   }
 
-  /** A knob was released: after a quiet 600 ms, ask the AI to rewrite the upcoming bars. */
-  rewrite(): void {
-    if (this.state === "streaming") {
-      this.pendingRewrite = true;
+  /** The listener says something while the song plays: the bars that are not close yet follow it. */
+  steer(direction: string): void {
+    if (!this.canSteer()) return;
+    this.direction = direction;
+    this.notice = undefined;
+    this.writeAgain();
+    this.changed();
+  }
+
+  /** A control was taken hold of: wait for its release. */
+  knobGrabbed(): void {
+    if (this.knobTimer) clearTimeout(this.knobTimer);
+    this.knobTimer = null;
+  }
+
+  /** A control was released: after a quiet 600 ms, have the coming bars follow it. */
+  knobReleased(): void {
+    this.knobGrabbed();
+    if (!this.canSteer()) return;
+    this.knobTimer = setTimeout(() => {
+      this.knobTimer = null;
+      if (this.canSteer() && knobKey(this.knobValues()) !== this.settledKnobs) this.writeAgain();
+    }, STEER_DEBOUNCE_MS);
+  }
+
+  /** Bring the song to a close: the band writes an ending and stops after it. */
+  end(): void {
+    if (!this.live || this.ending) return;
+    this.ending = true;
+    this.steerNext = false;
+    this.check();
+    this.changed();
+  }
+
+  /** Don't wait for the ending. */
+  stopNow(): void {
+    this.dropSection();
+    this.ending = true;
+    this.finish();
+    this.deps.engine.stop();
+    this.changed();
+  }
+
+  /** Take a song that has ended (or stopped being written) further. */
+  continue(): void {
+    if (this.state !== "playing" || !this.header || this.live) return;
+    const { timeline, engine } = this.deps;
+    this.ending = false;
+    this.notice = undefined;
+    timeline.markStreamPosition(this.header.bars + 1, false);
+    this.resumeAtBar = engine.isPlaying() ? null : this.header.bars + 1;
+    this.goLive();
+    this.changed();
+  }
+
+  /** The page is going away: nothing more is written. */
+  dispose(): void {
+    this.composeAbort?.abort();
+    this.dropSection();
+    this.knobGrabbed();
+    this.stopPump();
+  }
+
+  private goLive(): void {
+    this.live = true;
+    this.tries = 0;
+    this.retryAt = 0;
+    this.pump ??= setInterval(() => this.check(), POLL_MS);
+    this.check();
+  }
+
+  private stopPump(): void {
+    if (this.pump) clearInterval(this.pump);
+    this.pump = null;
+  }
+
+  /** Nothing more will be written: what is there plays to its end. */
+  private finish(): void {
+    this.live = false;
+    this.resumeAtBar = null;
+    this.stopPump();
+    this.deps.timeline.markStreamPosition(0, true);
+  }
+
+  private dropSection(): void {
+    this.section?.controller.abort();
+    this.section = null;
+    this.steerNext = false;
+  }
+
+  private canSteer(): boolean {
+    return this.live && !this.ending && this.state === "playing";
+  }
+
+  private beatsIn(seconds: number): number {
+    return (seconds * this.deps.engine.bpm()) / 60;
+  }
+
+  /** Two bars, or four when the tempo makes two too short to stay ahead of. */
+  private sectionBars(): number {
+    const twoBarsSec = (2 * BEATS_PER_BAR * 60) / this.deps.engine.bpm();
+    return twoBarsSec >= Math.max(MIN_SECTION_SEC, this.writingSec * 1.25) ? 2 : MAX_SECTION_BARS;
+  }
+
+  /** Runs ten times a second while the song is live: is it time to write the next section? */
+  private check(): void {
+    if (!this.live || this.section || this.state !== "playing" || performance.now() < this.retryAt) return;
+    const { timeline, engine } = this.deps;
+    const through = timeline.completeThroughBar;
+    const now = engine.nowBeat();
+    const beatsLeft = through * BEATS_PER_BAR - now;
+    if (!this.ending && beatsLeft > this.beatsIn(this.writingSec + MARGIN_SEC)) return;
+    // If the band has been holding on past the last written bar, join it where it is.
+    const reachable = engine.isPlaying() ? barOf(now + this.beatsIn(TOO_LATE_SEC)) + 1 : 1;
+    const fromBar = Math.max(through + 1, reachable);
+    if (this.ending) void this.write("ending", fromBar, fromBar + ENDING_BARS - 1);
+    else void this.write("next", fromBar, fromBar + this.sectionBars() - 1);
+  }
+
+  /** The listener changed something: write the bars that can still be changed again. */
+  private writeAgain(): void {
+    const { timeline, engine } = this.deps;
+    const current = this.section;
+    if (current?.landed) {
+      this.steerNext = true; // it is nearly done; go over it right after
       return;
     }
-    if (this.state !== "playing") return;
-    this.pendingRewrite = false;
-    this.holdRewrite();
-    if (knobKey(this.knobValues()) === this.settledKnobs) return;
-    // The rewrite in flight is for knob values that no longer hold.
-    if (this.followUpMode === "rewrite") this.followUpAbort?.abort();
-    this.rewriteTimer = setTimeout(() => {
-      this.rewriteTimer = null;
-      void this.runRewrite();
-    }, REWRITE_DEBOUNCE_MS);
+    if (current) {
+      this.dropSection();
+      void this.write(current.mode, current.fromBar, current.toBar);
+      return;
+    }
+    const through = timeline.completeThroughBar;
+    const fromBar = Math.max(1, barOf(engine.nowBeat() + this.beatsIn(this.writingSec + TOO_LATE_SEC)) + 1);
+    // Nothing far enough ahead: the next section is due in a moment and will follow the change.
+    if (fromBar <= through) void this.write("next", fromBar, Math.min(fromBar + MAX_SECTION_BARS - 1, Math.max(through, fromBar + 1)));
   }
 
-  /** A control was taken hold of: wait for its release before rewriting. */
-  holdRewrite(): void {
-    if (this.rewriteTimer) clearTimeout(this.rewriteTimer);
-    this.rewriteTimer = null;
-  }
-
-  /** Ask the AI for 8 more bars with the same knobs. */
-  continue(): void {
-    if (this.state !== "playing" || !this.header) return;
-    void this.runContinue();
-  }
-
-  private knobValues() {
-    return useKnobStore.getState().knobs.map((k) => ({ label: k.label, value: k.value }));
-  }
-
-  private cancelFollowUp(): void {
-    if (this.rewriteTimer) clearTimeout(this.rewriteTimer);
-    this.rewriteTimer = null;
-    this.followUpAbort?.abort();
-    this.followUpAbort = null;
-    this.followUpCancel?.();
-    this.followUpCancel = null;
-  }
-
-  /**
-   * Stream a rewrite or continuation program. `onEvents` receives each event
-   * once, limited to [fromBar, toBar]. Resolves to the full text, or null when
-   * aborted or failed (failures land in `notice`; the music keeps playing).
-   */
-  private async streamFollowUp(
-    mode: "rewrite" | "continue",
-    fromBar: number,
-    toBar: number,
-    onEvents: (events: NoteEvent[], program: ReturnType<typeof parseProgram>) => void,
-  ): Promise<string | null> {
-    const controller = new AbortController();
-    this.followUpAbort = controller;
-    this.followUpMode = mode;
+  private async write(mode: "next" | "ending", fromBar: number, toBar: number): Promise<void> {
+    const { timeline, compose } = this.deps;
+    const section: Section = { mode, fromBar, toBar, controller: new AbortController(), landed: false };
+    this.section = section;
+    const { signal } = section.controller;
+    const askedAt = performance.now();
+    const fromBeat = (fromBar - 1) * BEATS_PER_BAR;
+    // Bars that already hold something are swapped one by one, so the music never has a hole.
+    const rewrite = timeline.all().some((e) => e.startBeat >= fromBeat && !e.filler) ? timeline.beginRewrite(fromBar) : null;
+    const knobs = this.knobValues();
+    this.settledKnobs = knobKey(knobs);
     const seen = new Set<string>();
     let text = "";
+    let program: ParsedProgram = parseProgram("", false);
+
     const absorb = (done: boolean) => {
-      const program = parseProgram(text, done);
+      program = parseProgram(text, done);
       const fresh = expandAll(program).filter((e) => {
         const bar = barOf(e.startBeat);
         if (bar < fromBar || bar > toBar || seen.has(e.id)) return false;
         seen.add(e.id);
         return true;
       });
-      onEvents(fresh, program);
+      if (fresh.length) {
+        if (!section.landed) {
+          section.landed = true;
+          if (toBar > this.header!.bars) this.setBars(toBar);
+        }
+        if (rewrite) rewrite.add(fresh);
+        else timeline.add(fresh);
+      }
+      const position = done ? toBar + 1 : Math.min(streamBar(program), toBar + 1);
+      // Never backwards: bars being replaced are complete as they are.
+      if (position - 1 > timeline.completeThroughBar) timeline.markStreamPosition(position, false);
+      this.show(fromBar, toBar, text, done);
+      this.resume();
     };
+
     try {
-      const request = {
+      const request: ComposeRequest = {
         mode,
         prompt: this.prompt,
-        context: this.latestRewrite ? `${this.source}\n${this.latestRewrite}` : this.source,
-        knobs: this.knobValues(),
+        direction: this.direction,
+        context: this.memory(fromBar),
+        knobs: knobs.map((k) => ({ label: k.label, value: k.percent })),
         fromBar,
         toBar,
       };
-      for await (const chunk of this.deps.compose(request, controller.signal)) {
-        if (controller.signal.aborted) return null;
+      for await (const chunk of compose(request, signal)) {
+        if (signal.aborted) break;
         text += chunk;
         absorb(false);
       }
-      if (controller.signal.aborted) return null;
+      if (signal.aborted) {
+        rewrite?.abort();
+        return;
+      }
+      if (expandAll(parseProgram(text, true)).length === 0) {
+        throw Object.assign(new Error("The band lost its place."), { status: 0, code: "empty" });
+      }
       absorb(true);
-      return text;
+      rewrite?.commit();
+      this.remember(program, fromBar, toBar);
+      this.tries = 0;
+      this.writingSec = (this.writingSec + (performance.now() - askedAt) / 1000) / 2;
+      this.section = null;
+      if (mode === "ending") this.finish();
     } catch (err) {
-      if (!controller.signal.aborted) {
-        this.notice = toSessionError(err);
-        this.changed();
-      }
-      return null;
-    } finally {
-      if (this.followUpAbort === controller) {
-        this.followUpAbort = null;
-        this.followUpMode = null;
+      rewrite?.abort();
+      if (signal.aborted) return;
+      this.section = null;
+      const error = toSessionError(err);
+      // What did arrive whole stays; the rest is asked for again.
+      if (!rewrite) this.remember(program, fromBar, Math.min(toBar, timeline.completeThroughBar));
+      this.retryAt = performance.now() + RETRY_MS;
+      this.tries++;
+      if (REFUSALS.has(error.code) || this.tries >= MAX_TRIES) {
+        this.notice = error;
+        this.finish();
       }
     }
-  }
-
-  private async runRewrite(): Promise<void> {
-    const { timeline, engine } = this.deps;
-    if (!this.header) return;
-    this.cancelFollowUp();
-    const leadBeats = (REWRITE_LEAD_SEC * engine.bpm()) / 60;
-    // Not playing: the next thing to happen is the whole song from the top.
-    const now = engine.isPlaying() ? engine.nowBeat() : -LEAD_IN_BEATS;
-    const fromBar = Math.max(1, barOf(now + leadBeats) + 1);
-    const toBar = this.header.bars;
-    if (fromBar > toBar) return;
-
-    const settledBefore = this.settledKnobs;
-    const sent = knobKey(this.knobValues());
-    this.settledKnobs = sent;
-    const rewrite = timeline.beginRewrite(fromBar);
-    this.followUpCancel = () => rewrite.abort();
-    this.notice = undefined;
-    const text = await this.streamFollowUp("rewrite", fromBar, toBar, (events) => rewrite.add(events));
-    if (text === null) {
-      rewrite.abort();
-      // Not applied, so the same knobs can be asked for again (say, after adding a key).
-      if (this.settledKnobs === sent) this.settledKnobs = settledBefore;
-      return;
+    if (this.steerNext) {
+      this.steerNext = false;
+      if (this.canSteer()) this.writeAgain();
     }
-    rewrite.commit();
-    this.followUpCancel = null;
-    this.latestRewrite = text;
+    this.check();
     this.changed();
   }
 
-  private async runContinue(): Promise<void> {
+  /** Play on once the first new bar is there, with the last old one as a run-up. */
+  private resume(): void {
     const { timeline, engine } = this.deps;
+    if (this.resumeAtBar === null || !this.header || timeline.completeThroughBar < this.resumeAtBar) return;
+    engine.play(timeline, this.header, (this.resumeAtBar - 1) * BEATS_PER_BAR - LEAD_IN_BEATS);
+    this.resumeAtBar = null;
+  }
+
+  private setBars(bars: number): void {
     if (!this.header) return;
-    this.cancelFollowUp();
-    const fromBar = this.header.bars + 1;
-    const toBar = this.header.bars + CONTINUE_BARS;
-    // If the song has ended by then, its last bar leads into the new ones.
-    const resumeBeat = (fromBar - 1) * BEATS_PER_BAR - LEAD_IN_BEATS;
-    let grown = false;
-    let resumed = false;
-    this.notice = undefined;
-    // Streaming again: the engine holds the last bar instead of ending while we wait.
-    timeline.markStreamPosition(fromBar, false);
-    const resume = () => {
-      resumed = true;
-      if (this.header && !engine.isPlaying()) engine.play(timeline, this.header, resumeBeat);
+    this.header = { ...this.header, bars };
+    this.deps.engine.setBars(bars);
+    this.changed();
+  }
+
+  private remember(program: ParsedProgram, fromBar: number, toBar: number): void {
+    for (const [bar, lines] of formatBars(program, fromBar, toBar)) this.written.set(bar, lines);
+  }
+
+  /** How the song began and what led up to `fromBar`. When it doesn't all fit, the latest bars win. */
+  private memory(fromBar: number): string {
+    const { title, bpm, key, scale } = this.header!;
+    const head = `Song: ${JSON.stringify(title)}, ${bpm} BPM, ${key} ${scale}`;
+    let room = MEMORY_CHARS - head.length;
+    const kept: [number, string][] = [];
+    const keep = (bar: number) => {
+      const text = `\n${(this.written.get(bar) ?? []).join("\n")}`;
+      if (text.length > room) return false;
+      room -= text.length;
+      kept.push([bar, text]);
+      return true;
     };
+    const firstRecent = Math.max(1, fromBar - RECENT_MEMORY);
+    for (let bar = fromBar - 1; bar >= firstRecent; bar--) if (!keep(bar)) break;
+    for (let bar = 1; bar <= OPENING_MEMORY && bar < firstRecent; bar++) if (!keep(bar)) break;
+    return head + kept.sort(([a], [b]) => a - b).map(([, text]) => text).join("");
+  }
 
-    const text = await this.streamFollowUp("continue", fromBar, toBar, (events, program) => {
-      if (events.length && !grown && this.header) {
-        grown = true;
-        this.header = { ...this.header, bars: toBar };
-        engine.setBars(toBar);
-        this.changed();
-      }
-      timeline.add(events);
-      timeline.markStreamPosition(Math.max(streamBar(program), fromBar), false);
-      if (!resumed && timeline.completeThroughBar >= fromBar) resume();
-    });
-    timeline.markStreamPosition(0, true);
-    if (text === null) return;
-    if (!resumed && grown) resume();
-    this.latestRewrite = this.latestRewrite ? `${this.latestRewrite}\n${text}` : text;
-    this.changed();
+  private knobValues() {
+    return useKnobStore.getState().knobs.map((k) => ({
+      label: k.label,
+      value: k.value,
+      percent: k.kind === "toggle" ? k.value * 100 : k.value,
+    }));
+  }
+
+  private show(fromBar: number, toBar: number, text: string, done: boolean): void {
+    this.writing = { fromBar, toBar, text, done };
+    for (const fn of this.writingListeners) fn();
   }
 
   private changed(): void {

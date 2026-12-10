@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-export const LIMITS = { song: 3, rewrite: 15 } as const;
+/** Free per visitor per day: songs, and the sections (2 to 4 bars) written while they play. */
+export const LIMITS = { song: 3, section: 120 } as const;
 export type QuotaKind = keyof typeof LIMITS;
 
 const COOKIE = "sc_vid";

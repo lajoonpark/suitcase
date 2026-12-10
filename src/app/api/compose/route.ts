@@ -34,7 +34,7 @@ async function freeTierGate(req: Request, request: ComposeRequest, setCookie?: s
     return { ok: true };
   }
   const today = todayKey();
-  const kind: QuotaKind = request.mode === "new" ? "song" : "rewrite";
+  const kind: QuotaKind = request.mode === "new" ? "song" : "section";
   try {
     if (!(await freeTierOpen(redis, today))) return { ok: false, response: json(503, FREE_TIER_CLOSED, setCookie) };
     const quota = await checkAndConsume(redis, visitorKeys(req), kind, today);
@@ -42,7 +42,7 @@ async function freeTierGate(req: Request, request: ComposeRequest, setCookie?: s
       const message =
         kind === "song"
           ? "You've used your free songs for today. Paste an OpenRouter key to keep going."
-          : "You've used your free knob rewrites for today. Paste an OpenRouter key to keep going.";
+          : "That's all the free music for today. Paste an OpenRouter key to keep going.";
       return { ok: false, response: json(429, { code: "quota", kind, message }, setCookie) };
     }
   } catch {

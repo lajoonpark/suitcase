@@ -4,8 +4,8 @@ import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false }));
-const replies = vi.hoisted(() => ({ next: [] as (string | Error)[] }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0 }));
+const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
   AudioEngine: class {
@@ -14,7 +14,7 @@ vi.mock("@/audio/engine", () => ({
     setMix = () => {};
     setBars = () => {};
     bpm = () => 70;
-    nowBeat = () => 0;
+    nowBeat = () => engine.beat;
     currentMix = () => NEUTRAL_MIX;
     isPlaying = () => engine.playing;
     play = () => {
@@ -30,7 +30,8 @@ vi.mock("@/audio/engine", () => ({
 }));
 vi.mock("@/song/byok", async (original) => ({
   ...(await original<typeof import("@/song/byok")>()),
-  composeWithKey: async function* () {
+  composeWithKey: async function* (req: { mode: string; direction?: string }) {
+    replies.asked.push(req);
     const reply = replies.next.shift()!;
     if (typeof reply !== "string") throw reply;
     yield reply;
@@ -42,16 +43,27 @@ const playSong = async () => {
   replies.next.push(promptExample);
   await act(async () => fireEvent.click(screen.getByRole("button", { name: /sad, lonely/ })));
 };
-const songEnds = () =>
-  act(async () => {
+/** Something typed into the one text field. */
+const type = (text: string) => fireEvent.change(screen.getByRole("textbox", { name: /how it should feel/ }), { target: { value: text } });
+const press = (name: string) => act(async () => fireEvent.click(screen.getByRole("button", { name })));
+const bars = (from: number) =>
+  `root = Song("Empty Rooms", 70, "A", "minor", 2, [], [\n  Chord("Am", ${from}, 1, 4),\n  Chord("F", ${from + 1}, 1, 4)\n])\n`;
+/** The listener ends the song, the band writes its ending and plays it. */
+const songEnds = async () => {
+  replies.next.push(bars(3));
+  await press("End song");
+  await act(async () => {
     engine.playing = false;
     engine.ended?.();
   });
+};
 
 describe("SuitcaseApp", () => {
   beforeEach(() => {
     engine.playing = false;
+    engine.beat = 0;
     replies.next = [];
+    replies.asked = [];
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -71,7 +83,8 @@ describe("SuitcaseApp", () => {
     await playSong();
     await songEnds();
     replies.next.push(Object.assign(new Error("The music model is unavailable right now."), { status: 502, code: "upstream" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "New song" })));
+    type("happy");
+    await press("New song");
     expect(recording()).toBe(false);
     expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/^The music model is unavailable right now\.$/);
@@ -80,8 +93,45 @@ describe("SuitcaseApp", () => {
   it("says the song carries on when a new one is refused mid-song", async () => {
     await playSong();
     replies.next.push(Object.assign(new Error("The music model is unavailable right now."), { status: 502, code: "upstream" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "New song" })));
+    type("happy");
+    await press("New song");
     expect(recording()).toBe(true);
     expect(screen.getByRole("status")).toHaveTextContent("The current take keeps playing.");
+    expect(screen.getByRole("textbox")).toHaveValue("happy"); // ready to be tried again
+  });
+
+  it("goes on until the listener ends it, then offers to play it again or keep going", async () => {
+    await playSong();
+    expect(screen.queryByRole("button", { name: "Keep going" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play again" })).toBeNull();
+    replies.next.push(bars(3));
+    await press("End song");
+    expect(replies.asked.at(-1)).toMatchObject({ mode: "ending" });
+    expect(screen.getByRole("status")).toHaveTextContent("Bringing it home");
+    await press("Stop now");
+    expect(engine.playing).toBe(false);
+    expect(recording()).toBe(false);
+    expect(screen.getByRole("button", { name: "Keep going" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
+  });
+
+  it("passes what you type mid-song on to the band instead of starting over", async () => {
+    await playSong();
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    replies.next.push(bars(2));
+    type("now make it hopeful");
+    await press("Tell the band");
+    expect(replies.asked.filter((r) => r.mode === "new")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("now make it hopeful");
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    engine.beat = 7;
+    await act(() => new Promise((r) => setTimeout(r, 150)));
+    expect(replies.asked.at(-1)).toMatchObject({ mode: "next", direction: "now make it hopeful" });
+  });
+
+  it("prints what the AI writes as it wrote it, with the bars it is for", async () => {
+    await playSong();
+    expect(screen.getByText(/wrote bars 1–2/)).toBeInTheDocument();
+    expect(screen.getByText(/Note\("piano", "B4", 8, 3, 2, 0\.75\)/)).toBeInTheDocument();
   });
 });

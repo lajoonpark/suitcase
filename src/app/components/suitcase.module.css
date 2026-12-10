@@ -72,6 +72,69 @@
   background: #ffd27a;
 }
 
+/* What the AI is writing, printed on paper tape as it arrives. */
+.tickerSpace {
+  flex: 1;
+}
+
+.ticker {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 30px;
+  margin: 0 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper-dim);
+  color: var(--ink);
+  opacity: 0.78;
+  transition: opacity 400ms ease-out;
+}
+
+.ticker[data-writing] {
+  background: var(--paper);
+  opacity: 1;
+  transition: none;
+}
+
+.tickerLabel {
+  flex: 0 0 auto;
+  display: grid;
+  place-content: center;
+  min-width: 128px;
+  padding: 0 10px;
+  border-right: 2px dashed rgba(31, 20, 16, 0.5);
+  font-family: var(--font-hand), cursive;
+  font-size: 16px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The newest text stays in view at the right; the rest is pulled off to the left. */
+.tickerTape {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.tickerTape code {
+  font-family: "Courier Prime", "Courier New", Courier, monospace;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .ticker {
+    display: none;
+  }
+}
+
 .glass {
   position: relative;
   flex: 1;
@@ -187,6 +250,19 @@
   gap: 12px;
 }
 
+/* With two buttons in the row, what the band says goes underneath. */
+.promptRow:has(.quietButton) {
+  flex-wrap: wrap;
+  row-gap: 9px;
+}
+
+.promptRow:has(.quietButton) .status {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .promptInput {
   width: 100%;
   height: 46px;
@@ -236,12 +312,17 @@
   background: #f0b550;
 }
 
-.quietButton:hover {
+.quietButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.quietButton:hover:not(:disabled) {
   background: #f7e6c2;
 }
 
 .button:active:not(:disabled),
-.quietButton:active {
+.quietButton:active:not(:disabled) {
   transform: translateY(3px);
   box-shadow: 0 1px 0 var(--ink);
 }

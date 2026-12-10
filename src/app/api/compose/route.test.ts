@@ -86,10 +86,11 @@ describe("POST /api/compose", () => {
     expect(await res.json()).toMatchObject({ code: "quota", kind: "song" });
   });
 
-  it("counts keep going as a rewrite", async () => {
-    for (let i = 0; i < 15; i++) await POST(request({ mode: "continue", prompt: "sad", fromBar: 9, toBar: 16 }));
-    const res = await POST(request({ mode: "rewrite", prompt: "sad", fromBar: 3, toBar: 8 }));
-    expect(await res.json()).toMatchObject({ code: "quota", kind: "rewrite" });
+  it("counts the bars written while a song plays apart from the songs", async () => {
+    for (let i = 0; i < 120; i++) await POST(request({ mode: "next", prompt: "sad", fromBar: 9, toBar: 10 }));
+    const res = await POST(request({ mode: "next", prompt: "sad", fromBar: 11, toBar: 12 }));
+    expect(await res.json()).toMatchObject({ code: "quota", kind: "section" });
+    expect((await POST(request({ mode: "new", prompt: "sad" }))).status).toBe(200);
   });
 
   it("skips the quota for a visitor's own key", async () => {
@@ -169,7 +170,7 @@ describe("POST /api/compose", () => {
     );
     streamCompletion.mockRejectedValueOnce(new UpstreamError(401, "OpenRouter responded 401"));
     await POST(request({ mode: "new", prompt: "sad", byokKey: BYOK }));
-    await POST(request({ mode: "rewrite", prompt: "sad", byokKey: BYOK, fromBar: 2, toBar: 8 }));
+    await POST(request({ mode: "next", prompt: "sad", byokKey: BYOK, fromBar: 2, toBar: 8 }));
     const logged = spies.flatMap((s) => s.mock.calls.flat().map((a) => String(a)));
     expect(logged.some((line) => line.includes(BYOK))).toBe(false);
   });

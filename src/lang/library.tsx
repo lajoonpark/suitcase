@@ -94,7 +94,7 @@ export const Song = defineComponent({
     bpm: z.number().describe("Tempo in beats per minute"),
     key: z.string().describe('Tonic, e.g. "A", "F#"'),
     scale: z.string().describe('"major", "minor", "dorian", ...'),
-    bars: z.number().describe("Song length in bars (default 8)"),
+    bars: z.number().describe("How many bars this answer holds"),
     knobs: z.array(z.union([Knob.ref, Toggle.ref])).describe("2 to 4 controls made for this prompt"),
     parts: z
       .array(z.union([DrumPattern.ref, Chord.ref, Note.ref]))
@@ -105,7 +105,7 @@ export const Song = defineComponent({
       <header className="song-header">
         <h2 className="song-title">{props.title}</h2>
         <p className="song-meta">
-          {props.key} {props.scale}, {props.bpm} BPM, {props.bars} bars
+          {props.key} {props.scale}, {props.bpm} BPM
         </p>
       </header>
       <div className="knob-row">{renderNode(props.knobs)}</div>

@@ -1,433 +1,490 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sadExample } from "@/lang/fixtures/sad";
-import { parseProgram, streamBar } from "@/lang/parse";
 import type { ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
-import { expandAll } from "@/music/expand";
+import { barOf } from "@/music/pitch";
 import { Timeline } from "@/music/timeline";
 import { SongSession, type PlaybackEngine } from "./session";
 
-function chunked(text: string, n: number): string[] {
-  const size = Math.ceil(text.length / n);
-  return Array.from({ length: n }, (_, i) => text.slice(i * size, (i + 1) * size)).filter(Boolean);
-}
+const KNOBS = `[
+  Knob("loneliness", "tempo:-", 40),
+  Toggle("let it resolve hopefully", "brightness:+", false)
+]`;
+const HEADER = 'root = Song("Empty Rooms", 120, "A", "minor", 2';
+const DRUMS = (bar: number) => `DrumPattern(${bar}, 1, "x...x...x...x...", "....x.......x...", "x.x.x.x.x.x.x.x.")`;
+const barLines = (bar: number, piano = "A4") => [
+  DRUMS(bar),
+  `Chord("Am", ${bar}, 1, 4)`,
+  `Note("bass", "A2", ${bar}, 1, 4)`,
+  `Note("piano", "${piano}", ${bar}, 2, 1)`,
+];
 
-function fakeEngine() {
-  return {
-    play: vi.fn(),
-    stop: vi.fn(),
-    nowBeat: vi.fn(() => 0),
-    bpm: vi.fn(() => 70),
-    isPlaying: vi.fn(() => true),
+/** An answer, one line per chunk. */
+function answer(lines: string[], knobs = "[]"): string[] {
+  return [`${HEADER}, ${knobs}, [\n`, ...lines.map((l) => `  ${l},\n`), "])\n"];
+}
+const opening = () => answer([...barLines(1), ...barLines(2)], KNOBS);
+function section(req: ComposeRequest, piano?: string): string[] {
+  const lines: string[] = [];
+  for (let bar = req.fromBar!; bar <= req.toBar!; bar++) lines.push(...barLines(bar, piano));
+  return answer(lines);
+}
+const refusal = (code: string) => Object.assign(new Error(`refused: ${code}`), { status: 429, code });
+
+type Reply = string[] | Error | ((req: ComposeRequest) => string[] | Error);
+
+/** A band on a bench: the test moves the clock and decides what the model answers. */
+function bench() {
+  const calls: { req: ComposeRequest; signal: AbortSignal }[] = [];
+  const replies: Reply[] = [];
+  const state = { beat: -4, playing: false, writeMs: 0, hold: null as Promise<void> | null };
+  const engine = {
+    play: vi.fn((_timeline: Timeline, _header: unknown, from = -4) => {
+      state.playing = true;
+      state.beat = from;
+    }),
+    stop: vi.fn(() => {
+      state.playing = false;
+      state.beat = -4;
+    }),
+    nowBeat: vi.fn(() => state.beat),
+    bpm: vi.fn(() => 120), // 2 s a bar
+    isPlaying: vi.fn(() => state.playing),
     setBars: vi.fn(),
   } satisfies PlaybackEngine;
-}
-
-const tick = () => new Promise((r) => setTimeout(r, 0));
-
-describe("SongSession.compose", () => {
-  beforeEach(() => useKnobStore.getState().setKnobs([]));
-
-  it("streams the program onto the timeline and starts playback once bar 1 is complete", async () => {
-    const chunks = chunked(sadExample, 30);
-    let yielded = 0;
-    let yieldedAtPlay = -1;
-    const engine = fakeEngine();
-    engine.play.mockImplementation(() => {
-      yieldedAtPlay = yielded;
-    });
-    async function* compose() {
-      for (const c of chunks) {
-        yielded++;
-        yield c;
-      }
-    }
-    const timeline = new Timeline();
-    const session = new SongSession({ timeline, engine, compose });
-    await session.compose("sad");
-
-    // the first chunk after which a part in bar 2 is parsed
-    let text = "";
-    let expected = -1;
-    for (let i = 0; i < chunks.length; i++) {
-      text += chunks[i];
-      if (streamBar(parseProgram(text, false)) >= 2) {
-        expected = i + 1;
-        break;
-      }
-    }
-    expect(engine.play).toHaveBeenCalledTimes(1);
-    expect(yieldedAtPlay).toBe(expected);
-    expect(timeline.all().length).toBe(expandAll(parseProgram(sadExample, true)).length);
-    expect(timeline.completeThroughBar).toBe(Infinity);
-    expect(useKnobStore.getState().knobs).toHaveLength(2);
-    expect(session.header).toMatchObject({ title: "Empty Rooms", bars: 8 });
-    expect(session.state).toBe("playing");
-  });
-
-  it("aborts the running stream when a new song is composed", async () => {
-    const signals: AbortSignal[] = [];
-    async function* compose(_req: ComposeRequest, signal: AbortSignal) {
-      signals.push(signal);
-      for (const c of chunked(sadExample, 30)) {
-        await tick();
-        if (signal.aborted) return;
-        yield c;
-      }
-    }
-    const session = new SongSession({ timeline: new Timeline(), engine: fakeEngine(), compose });
-    const first = session.compose("sad");
-    await tick();
-    await tick();
-    const second = session.compose("happy");
-    expect(signals[0].aborted).toBe(true);
-    await Promise.all([first, second]);
-    expect(signals[1].aborted).toBe(false);
-    expect(session.source).toBe(sadExample);
-  });
-
-  it("does not call bars finished while parts for them may still be coming", async () => {
-    const timeline = new Timeline();
-    const marks: number[] = [];
-    async function* compose() {
-      yield 'root = Song("t", 90, "C", "major", 4, [], [\n';
-      for (const line of ['Chord("C", 1, 1, 4)', 'Chord("F", 2, 1, 4)', 'Chord("G", 3, 1, 4)', 'Note("bass", "C2", 1, 1, 4)']) {
-        yield `  ${line},\n`;
-        marks.push(timeline.completeThroughBar);
-      }
-    }
-    const session = new SongSession({ timeline, engine: fakeEngine(), compose });
-    await session.compose("sad");
-    // after the chord for bar 3 bars 1-2 look done; the bass going back to bar 1 shows they were not
-    expect(marks).toEqual([0, 1, 2, 0]);
-  });
-
-  it("leaves out parts written past the song's last bar", async () => {
-    async function* compose() {
-      yield program(['Chord("Am", 1, 1, 4)', 'Chord("F", 8, 1, 4)', 'Note("piano", "A4", 9, 1, 1)', 'Note("piano", "A4", 200, 1, 1)']);
-    }
-    const timeline = new Timeline();
-    const session = new SongSession({ timeline, engine: fakeEngine(), compose });
-    await session.compose("sad");
-    expect(timeline.all().some((e) => e.instrument === "piano")).toBe(false);
-    expect(timeline.all().some((e) => e.startBeat >= 28)).toBe(true);
-  });
-
-  it("surfaces compose errors without throwing", async () => {
-    async function* compose(): AsyncGenerator<string> {
-      throw Object.assign(new Error("nope"), { status: 429, code: "quota" });
-    }
-    const session = new SongSession({ timeline: new Timeline(), engine: fakeEngine(), compose });
-    await session.compose("sad");
-    expect(session.state).toBe("error");
-    expect(session.error).toMatchObject({ code: "quota" });
-  });
-});
-
-function program(lines: string[]): string {
-  return `root = Song("Empty Rooms", 70, "A", "minor", 8, [], [\n${lines.map((l) => `  ${l},`).join("\n")}\n])\n`;
-}
-
-describe("SongSession.compose when only the drums turn up", () => {
-  const drumsOnly = program(['DrumPattern(1, 8, "x...x...x...x...", "....x.......x...", "x.x.x.x.x.x.x.x.")']);
-
-  function setup(replies: (string | Error)[]) {
-    const prompts: string[] = [];
-    async function* compose(req: ComposeRequest) {
-      prompts.push(req.prompt);
-      const reply = replies.shift()!;
-      if (reply instanceof Error) throw reply;
-      yield* chunked(reply, 10);
-    }
-    const engine = fakeEngine();
-    const timeline = new Timeline();
-    return { prompts, engine, timeline, session: new SongSession({ timeline, engine, compose }) };
-  }
-
-  it("asks once more instead of playing them alone", async () => {
-    const { prompts, engine, timeline, session } = setup([drumsOnly, sadExample]);
-    await session.compose("sad");
-    expect(prompts).toEqual(["sad", "sad"]);
-    expect(engine.play).toHaveBeenCalledTimes(1);
-    expect(timeline.all().length).toBe(expandAll(parseProgram(sadExample, true)).length);
-    expect(session.source).toBe(sadExample);
-    expect(session.state).toBe("playing");
-    expect(useKnobStore.getState().knobs).toHaveLength(2);
-  });
-
-  it("plays them if that is what comes back twice (the listener may have asked for drums)", async () => {
-    const { prompts, engine, session } = setup([drumsOnly, drumsOnly]);
-    await session.compose("just a drum solo");
-    expect(prompts).toHaveLength(2);
-    expect(engine.play).toHaveBeenCalledTimes(1);
-    expect(session.state).toBe("playing");
-  });
-
-  it("shows the error when the second request is refused", async () => {
-    const { engine, session } = setup([drumsOnly, Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" })]);
-    await session.compose("sad");
-    expect(engine.play).not.toHaveBeenCalled();
-    expect(session.state).toBe("error");
-    expect(session.error).toMatchObject({ code: "quota" });
-    expect(session.retryPrompt).toBe("sad");
-  });
-});
-
-describe("SongSession.compose failures", () => {
-  it("keeps the current song playing when a new compose is refused", async () => {
-    let refuse = false;
-    async function* compose() {
-      if (refuse) throw Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" });
-      yield sadExample;
-    }
-    const engine = fakeEngine();
-    const timeline = new Timeline();
-    const session = new SongSession({ timeline, engine, compose });
-    await session.compose("sad");
-    const events = timeline.all().length;
-    refuse = true;
-    await session.compose("happy");
-    expect(engine.stop).toHaveBeenCalledTimes(1); // only the first compose's reset
-    expect(timeline.all()).toHaveLength(events);
-    expect(session.state).toBe("playing");
-    expect(session.header?.title).toBe("Empty Rooms");
-    expect(session.notice).toMatchObject({ code: "quota" });
-    expect(useKnobStore.getState().knobs).toHaveLength(2);
-  });
-});
-
-describe("SongSession.compose broken streams", () => {
-  beforeEach(() => useKnobStore.getState().setKnobs([]));
-  const firstBars = sadExample.slice(0, sadExample.indexOf('  Chord("G", 4'));
-
-  it("lets the song play out when the stream drops after playback started", async () => {
-    async function* compose() {
-      yield firstBars;
-      throw new TypeError("network error");
-    }
-    const timeline = new Timeline();
-    const engine = fakeEngine();
-    const session = new SongSession({ timeline, engine, compose });
-    await session.compose("sad");
-    expect(engine.play).toHaveBeenCalledTimes(1);
-    expect(session.state).toBe("playing");
-    expect(timeline.completeThroughBar).toBe(Infinity);
-    expect(session.notice).toMatchObject({ code: "network", message: "The connection to the band dropped. Try again." });
-  });
-
-  it("lets the streaming song play out when the next compose is refused", async () => {
-    async function* compose(req: ComposeRequest, signal: AbortSignal) {
-      if (req.prompt === "happy") throw Object.assign(new Error("Free songs used up"), { status: 429, code: "quota" });
-      yield firstBars;
-      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
-    }
-    const timeline = new Timeline();
-    const engine = fakeEngine();
-    const session = new SongSession({ timeline, engine, compose });
-    const first = session.compose("sad");
-    while (engine.play.mock.calls.length === 0) await tick();
-    await session.compose("happy");
-    await first;
-    expect(session.state).toBe("playing");
-    expect(timeline.completeThroughBar).toBe(Infinity);
-    expect(session.notice).toMatchObject({ code: "quota" });
-  });
-});
-
-describe("SongSession.rewrite and continue", () => {
-  let calls: { req: ComposeRequest; signal: AbortSignal }[];
-  let replies: string[][];
-  let gate: Promise<void>;
-  let engine: ReturnType<typeof fakeEngine>;
-  let timeline: Timeline;
-  let session: SongSession;
-
   async function* compose(req: ComposeRequest, signal: AbortSignal) {
     calls.push({ req, signal });
-    if (req.mode === "new") {
-      yield sadExample;
-      return;
-    }
-    const chunks = replies.shift() ?? [];
-    if (chunks[0] === "!fail") throw Object.assign(new Error("Too many rewrites"), { status: 429, code: "quota" });
-    for (let i = 0; i < chunks.length; i++) {
-      if (i === chunks.length - 1) await gate;
+    const next = replies.shift();
+    const reply = typeof next === "function" ? next(req) : (next ?? (req.mode === "new" ? opening() : section(req)));
+    if (state.writeMs) await new Promise((r) => setTimeout(r, state.writeMs));
+    if (reply instanceof Error) throw reply;
+    for (let i = 0; i < reply.length; i++) {
+      if (i === reply.length - 1 && state.hold) await state.hold;
       if (signal.aborted) return;
-      yield chunks[i];
+      yield reply[i];
     }
   }
+  const timeline = new Timeline();
+  const session = new SongSession({ timeline, engine, compose });
+  const modes = () => calls.map((c) => (c.req.mode === "new" ? "new" : `${c.req.mode} ${c.req.fromBar}-${c.req.toBar}`));
+  const settle = () => vi.advanceTimersByTimeAsync(150);
+  /** Moves the song on to this beat and lets the session notice. */
+  const playTo = async (beat: number) => {
+    state.beat = beat;
+    await settle();
+  };
+  const bars = () => [...new Set(timeline.all().filter((e) => !e.filler).map((e) => barOf(e.startBeat)))].sort((a, b) => a - b);
+  const piano = (bar: number) => timeline.window((bar - 1) * 4, bar * 4).filter((e) => e.instrument === "piano").map((e) => e.midi);
+  return { calls, replies, state, engine, timeline, session, modes, settle, playTo, bars, piano };
+}
 
-  beforeEach(async () => {
-    vi.useRealTimers();
-    calls = [];
-    replies = [];
-    gate = Promise.resolve();
-    engine = fakeEngine();
-    timeline = new Timeline();
-    session = new SongSession({ timeline, engine, compose });
+beforeEach(() => {
+  vi.useFakeTimers();
+  useKnobStore.getState().setKnobs([]);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("opening a song", () => {
+  it("starts the band as soon as bar 1 is written, before the answer is finished", async () => {
+    const b = bench();
+    let finish!: () => void;
+    b.state.hold = new Promise((r) => (finish = r));
+    const done = b.session.compose("sad");
+    await b.settle();
+    expect(b.engine.play).toHaveBeenCalledTimes(1);
+    expect(b.session.state).toBe("streaming");
+    finish();
+    await done;
+    expect(b.session.state).toBe("playing");
+    expect(b.session.header).toMatchObject({ title: "Empty Rooms", bars: 2 });
+    expect(useKnobStore.getState().knobs).toHaveLength(2);
+    expect(b.bars()).toEqual([1, 2]);
+  });
+
+  it("keeps only the opening bars, however many the model writes", async () => {
+    const b = bench();
+    b.replies.push(answer([1, 2, 3, 4].flatMap((bar) => barLines(bar)), KNOBS));
+    await b.session.compose("sad");
+    expect(b.bars()).toEqual([1, 2]);
+  });
+
+  it("asks once more when only the drums turn up, and takes a second drum solo as meant", async () => {
+    const solo = answer([DRUMS(1), DRUMS(2)], KNOBS);
+    const b = bench();
+    b.replies.push(solo, opening());
+    await b.session.compose("sad");
+    expect(b.modes()).toEqual(["new", "new"]);
+    expect(b.engine.play).toHaveBeenCalledTimes(1);
+    expect(b.piano(2)).toEqual([69]);
+
+    const c = bench();
+    c.replies.push(solo, solo);
+    await c.session.compose("just a drum solo");
+    expect(c.engine.play).toHaveBeenCalledTimes(1);
+    expect(c.session.state).toBe("playing");
+  });
+
+  it("asks once more when the answer breaks off before anything could be played", async () => {
+    const b = bench();
+    let first = true;
+    async function* breaksOff(req: ComposeRequest) {
+      if (first) {
+        first = false;
+        yield `${HEADER}, ${KNOBS}, [\n`;
+        throw new TypeError("network error");
+      }
+      yield* req.mode === "new" ? opening() : section(req);
+    }
+    const session = new SongSession({ timeline: b.timeline, engine: b.engine, compose: breaksOff });
     await session.compose("sad");
-    vi.useFakeTimers();
+    expect(session.state).toBe("playing");
+    expect(b.bars()).toEqual([1, 2]);
+    session.dispose();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  it("writes on from the bars it has when the opening breaks off after the band started", async () => {
+    const b = bench();
+    let first = true;
+    const asked: string[] = [];
+    async function* breaksOff(req: ComposeRequest) {
+      asked.push(`${req.mode} ${req.fromBar ?? ""}`);
+      if (first) {
+        first = false;
+        yield* answer([...barLines(1), 'Chord("F", 2, 1, 4)'], KNOBS).slice(0, -1);
+        throw new TypeError("network error");
+      }
+      yield* section(req);
+    }
+    const session = new SongSession({ timeline: b.timeline, engine: b.engine, compose: breaksOff });
+    await session.compose("sad");
+    b.state.beat = 0;
+    await b.settle();
+    expect(asked).toEqual(["new ", "next 2"]);
+    expect(session.state).toBe("playing");
+    expect(b.piano(2)).toEqual([69]);
+    session.dispose();
   });
 
-  it("debounces releases: one rewrite, 600 ms after the last release", async () => {
-    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(300);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(599);
-    expect(calls).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls).toHaveLength(2);
-    const req = calls[1].req;
-    expect(req).toMatchObject({ mode: "rewrite", prompt: "sad", fromBar: 2, toBar: 8 });
-    expect(req.knobs).toEqual([
-      { label: "loneliness", value: 60 },
-      { label: "let it resolve hopefully", value: 0 },
+  it("says so when the request is refused, and remembers the prompt", async () => {
+    const b = bench();
+    b.replies.push(refusal("quota"));
+    await b.session.compose("sad");
+    expect(b.calls).toHaveLength(1);
+    expect(b.session.state).toBe("error");
+    expect(b.session.error).toMatchObject({ code: "quota" });
+    expect(b.session.retryPrompt).toBe("sad");
+  });
+
+  it("drops the running request when another song is asked for", async () => {
+    const b = bench();
+    b.state.writeMs = 1000;
+    const first = b.session.compose("sad");
+    const second = b.session.compose("happy");
+    expect(b.calls[0].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    await Promise.all([first, second]);
+    expect(b.session.prompt).toBe("happy");
+  });
+
+  it("keeps the current song playing, and being written, when a new one is refused", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(refusal("quota"));
+    await b.session.compose("happy");
+    expect(b.engine.stop).toHaveBeenCalledTimes(1); // only the first song's clean start
+    expect(b.session.state).toBe("playing");
+    expect(b.session.notice).toMatchObject({ code: "quota" });
+    await b.playTo(6);
+    expect(b.modes().at(-1)).toBe("next 3-4");
+    expect(b.calls.at(-1)!.req.prompt).toBe("sad");
+  });
+});
+
+describe("writing while it plays", () => {
+  it("does not write the next bars until the music left is nearly down to the time writing takes", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    await b.playTo(-4); // 12 beats (6 s) left
+    expect(b.modes()).toEqual(["new"]);
+    await b.playTo(6); // 1 s left
+    expect(b.modes()).toEqual(["new", "next 3-4"]);
+    expect(b.bars()).toEqual([1, 2, 3, 4]);
+    expect(b.session.header?.bars).toBe(4);
+    expect(b.engine.setBars).toHaveBeenLastCalledWith(4);
+  });
+
+  it("asks earlier when the model turns out to be slow", async () => {
+    const quick = bench();
+    await quick.session.compose("sad");
+    await quick.playTo(1); // 3.5 s left
+    expect(quick.modes()).toHaveLength(1);
+
+    const slow = bench();
+    slow.state.writeMs = 5000;
+    const done = slow.session.compose("sad");
+    await vi.advanceTimersByTimeAsync(5100);
+    await done;
+    await slow.playTo(1);
+    expect(slow.modes()).toHaveLength(2);
+  });
+
+  it("goes on for as long as nobody ends it, without a gap", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    for (let beat = 0; beat < 400; beat += 1) await b.playTo(beat);
+    expect(b.session.header!.bars).toBeGreaterThanOrEqual(100);
+    expect(b.bars()).toEqual(Array.from({ length: b.session.header!.bars }, (_, i) => i + 1));
+    expect(b.timeline.completeThroughBar).not.toBe(Infinity);
+    // what the model is told about the song stays small
+    expect(b.calls.at(-1)!.req.context!.length).toBeLessThan(5000);
+    expect(b.calls.at(-1)!.req.context).toContain('Chord("Am", 1, 1, 4)');
+  });
+
+  it("keeps what it tells the model within bounds for a very busy song", async () => {
+    const b = bench();
+    const busy = (req: ComposeRequest) => {
+      const lines: string[] = [];
+      for (let bar = req.fromBar ?? 1; bar <= (req.toBar ?? 2); bar++)
+        for (let i = 0; i < 64; i++) lines.push(`Note("piano", "${["C5", "D5", "E5", "G5"][i % 4]}", ${bar}, ${1 + Math.floor(i / 4) / 4}, 0.25, 0.8)`);
+      return answer(lines);
+    };
+    b.replies.push(busy, ...Array.from({ length: 12 }, () => busy));
+    await b.session.compose("a swarm");
+    for (let beat = 0; beat < 80; beat += 1) await b.playTo(beat);
+    const context = b.calls[10].req.context!;
+    expect(context.length).toBeLessThanOrEqual(12_000);
+    expect(context).toContain(`", ${b.calls[10].req.fromBar! - 1}, 1,`); // the bar just before always fits
+  });
+
+  it("tells the model where the controls stand at that moment", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    useKnobStore.getState().setValue("loneliness", 90);
+    useKnobStore.getState().setValue("let it resolve hopefully", 1);
+    await b.playTo(6);
+    expect(b.calls[1].req.knobs).toEqual([
+      { label: "loneliness", value: 90 },
+      { label: "let it resolve hopefully", value: 100 },
     ]);
-    expect(req.context).toContain("Empty Rooms");
   });
 
-  it("rewrites the whole song during the silent bar before it starts", async () => {
-    engine.nowBeat.mockReturnValue(-4);
-    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls[1].req).toMatchObject({ fromBar: 1, toBar: 8 });
+  it("puts the notes of a section on the timeline as they arrive, not when it is finished", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.hold = new Promise(() => {});
+    await b.playTo(6);
+    expect(b.piano(3)).toEqual([69]);
+    expect(b.timeline.completeThroughBar).toBe(3); // bar 4 might still get more
   });
 
-  it("rewrites the whole song once it has ended, ready to be played again", async () => {
-    engine.isPlaying.mockReturnValue(false);
-    engine.nowBeat.mockReturnValue(32.5); // where the last take stopped
-    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls[1].req).toMatchObject({ fromBar: 1, toBar: 8 });
+  it("shows what the model is writing, as it writes it", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.hold = new Promise(() => {});
+    await b.playTo(6);
+    expect(b.session.writing).toMatchObject({ fromBar: 3, toBar: 4, done: false });
+    expect(b.session.writing!.text).toContain('Chord("Am", 3, 1, 4)');
   });
 
-  it("does not rewrite when the knobs end up where the song already has them", async () => {
-    session.rewrite(); // a tap: grabbed and let go without turning
-    await vi.advanceTimersByTimeAsync(600);
-    useKnobStore.getState().setValue("loneliness", 60);
-    useKnobStore.getState().setValue("loneliness", 40); // turned and brought back
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls).toHaveLength(1);
+  it("asks again for a section that failed, then plays out with a notice when it keeps failing", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(refusal("upstream"));
+    await b.playTo(6);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(b.modes()).toEqual(["new", "next 3-4", "next 3-4"]);
+    expect(b.session.notice).toBeUndefined();
+
+    b.replies.push(refusal("upstream"), refusal("upstream"), refusal("upstream"));
+    await b.playTo(14);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(b.modes()).toHaveLength(6);
+    expect(b.session.notice).toMatchObject({ code: "upstream" });
+    expect(b.session.live).toBe(false);
+    expect(b.timeline.completeThroughBar).toBe(Infinity);
   });
 
-  it("holds off the pending rewrite while a control is grabbed again", async () => {
-    replies.push([program(['Note("piano", "C5", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
+  it("writes a bar again when its section broke off in the middle of it", async () => {
+    const b = bench();
+    let first = true;
+    const asked: string[] = [];
+    async function* breaksOff(req: ComposeRequest) {
+      asked.push(`${req.mode} ${req.fromBar ?? ""}`);
+      if (req.mode === "new") return yield* opening();
+      if (first) {
+        first = false;
+        yield* answer([...barLines(3), 'Chord("F", 4, 1, 4)', 'Note("piano", "C6", 4, 1, 1)']).slice(0, -1);
+        throw new TypeError("network error");
+      }
+      yield* section(req, "E5");
+    }
+    const session = new SongSession({ timeline: b.timeline, engine: b.engine, compose: breaksOff });
+    await session.compose("sad");
+    await b.playTo(6);
+    await b.playTo(10);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(asked).toEqual(["new ", "next 3", "next 4"]);
+    expect(b.piano(3)).toEqual([69]);
+    expect(b.piano(4)).toEqual([76]); // the half-written bar is gone
+    session.dispose();
+  });
+
+  it("stops asking at once when the free bars are used up", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(refusal("quota"));
+    await b.playTo(6);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(b.modes()).toEqual(["new", "next 3-4"]);
+    expect(b.session.notice).toMatchObject({ code: "quota" });
+    expect(b.session.live).toBe(false);
+  });
+
+  it("joins the band where it is when it has had to hold on past the missing bars", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(refusal("upstream"));
+    await b.playTo(7.5);
+    b.state.beat = 13; // in bar 4 by now
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(b.modes()[2]).toBe("next 5-6");
+  });
+});
+
+describe("steering", () => {
+  /** A song with bars 1-4 written and the band in bar 1. */
+  async function playing() {
+    const b = bench();
+    await b.session.compose("sad");
+    await b.playTo(6);
+    b.state.beat = 1;
+    return b;
+  }
+
+  it("writes the bars that are not close yet again when the listener says something", async () => {
+    const b = await playing();
+    b.replies.push((req) => section(req, "E5"));
+    b.session.steer("now make it hopeful");
+    await b.settle();
+    const { req } = b.calls.at(-1)!;
+    expect(req).toMatchObject({ mode: "next", direction: "now make it hopeful", prompt: "sad", fromBar: 2, toBar: 4 });
+    expect([1, 2, 3, 4].map((bar) => b.piano(bar)[0])).toEqual([69, 76, 76, 76]);
+  });
+
+  it("keeps following the direction in the sections after it", async () => {
+    const b = await playing();
+    b.session.steer("now make it hopeful");
+    await b.settle();
+    const asked = b.calls.length;
+    await b.playTo((b.session.header!.bars - 1) * 4 + 2);
+    expect(b.calls.length).toBeGreaterThan(asked);
+    expect(b.calls.at(-1)!.req.direction).toBe("now make it hopeful");
+  });
+
+  it("waits 600 ms after the last knob release, and ignores a knob put back where it was", async () => {
+    const b = await playing();
+    const asked = b.calls.length;
+    b.session.knobReleased();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(b.calls).toHaveLength(asked);
+
+    useKnobStore.getState().setValue("loneliness", 90);
+    b.session.knobReleased();
     await vi.advanceTimersByTimeAsync(400);
-    session.holdRewrite();
+    b.session.knobGrabbed();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(calls).toHaveLength(1);
-    session.rewrite(); // let go without turning further: the earlier turn still counts
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls).toHaveLength(2);
+    expect(b.calls).toHaveLength(asked);
+    b.session.knobReleased();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(b.calls).toHaveLength(asked + 1);
+    expect(b.calls.at(-1)!.req.knobs![0].value).toBe(90);
   });
 
-  it("stops a stale rewrite as soon as the knobs change again", async () => {
-    gate = new Promise(() => {});
-    replies.push([program(['Note("piano", "C6", 5, 1, 1)']).slice(0, -3), "\n])\n"]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
+  it("starts a request over when nothing of it has arrived yet", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.writeMs = 500;
+    await b.playTo(6);
+    b.session.steer("faster");
+    expect(b.calls[1].signal.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(600);
-    useKnobStore.getState().setValue("loneliness", 80);
-    session.rewrite();
-    expect(calls[1].signal.aborted).toBe(true);
+    expect(b.calls[2].req).toMatchObject({ direction: "faster", fromBar: 3, toBar: 4 });
+    expect(b.bars()).toEqual([1, 2, 3, 4]);
   });
 
-  it("retries a failed rewrite with the same knobs", async () => {
-    replies.push(["!fail"], [program(['Note("piano", "C5", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(session.notice).toMatchObject({ code: "quota" });
-    session.rewrite(); // e.g. after the listener adds a key
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls).toHaveLength(3);
+  it("keeps the written bars when the replacement fails", async () => {
+    const b = await playing();
+    const before = b.timeline.all().length;
+    b.replies.push(refusal("upstream"));
+    b.session.steer("faster");
+    await b.settle();
+    expect(b.timeline.all()).toHaveLength(before);
+    expect(b.session.live).toBe(true);
+  });
+});
+
+describe("ending a song", () => {
+  it("writes a two-bar ending and lets it play out", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.session.end();
+    await b.settle();
+    expect(b.modes()).toEqual(["new", "ending 3-4"]);
+    expect(b.session.live).toBe(false);
+    expect(b.session.ending).toBe(true);
+    expect(b.timeline.completeThroughBar).toBe(Infinity);
+    expect(b.engine.setBars).toHaveBeenLastCalledWith(4);
+    await b.playTo(14);
+    expect(b.calls).toHaveLength(2);
   });
 
-  it("swaps rewritten bars in once the stream is done", async () => {
-    replies.push([program(['Note("piano", "C6", 5, 1, 1)', 'Note("piano", "D6", 6, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    const bar5 = timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi);
-    expect(bar5).toEqual([84]);
-    expect(timeline.window(16, 20).some((e) => e.instrument === "guitar")).toBe(true); // chords untouched
+  it("lets the section being written finish before the ending", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.writeMs = 500;
+    await b.playTo(6);
+    b.session.end();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(b.modes()).toEqual(["new", "next 3-4", "ending 5-6"]);
   });
 
-  it("aborts an in-flight rewrite on a new release and keeps unswapped bars", async () => {
-    let release!: () => void;
-    gate = new Promise((r) => (release = r));
-    replies.push([program(['Note("piano", "C6", 5, 1, 1)']).slice(0, -3), "\n])\n"]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls).toHaveLength(2);
-    const before = timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi);
-
-    replies.push([program(['Note("piano", "E6", 7, 1, 1)'])]);
-    gate = Promise.resolve();
-    useKnobStore.getState().setValue("loneliness", 70);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(calls[1].signal.aborted).toBe(true);
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(timeline.window(16, 20).filter((e) => e.instrument === "piano").map((e) => e.midi)).toEqual(before);
-    expect(calls[2].req.context).toContain("Empty Rooms");
+  it("stops at once when asked twice", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.writeMs = 5000;
+    b.session.end();
+    await b.settle();
+    b.session.stopNow();
+    expect(b.calls[1].signal.aborted).toBe(true);
+    expect(b.state.playing).toBe(false);
+    expect(b.session.live).toBe(false);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(b.calls).toHaveLength(2);
   });
 
-  it("ignores rewrite events before fromBar", async () => {
-    replies.push([program(['Note("piano", "C7", 1, 1, 1)', 'Note("piano", "C6", 5, 1, 1)'])]);
-    useKnobStore.getState().setValue("loneliness", 60);
-    session.rewrite();
-    await vi.advanceTimersByTimeAsync(600);
-    expect(timeline.all().some((e) => e.midi === 96)).toBe(false);
-    expect(timeline.all().some((e) => e.midi === 84)).toBe(true);
+  it("writes on from the end when asked to keep going, led in by the last bar", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.session.end();
+    await b.settle();
+    b.state.playing = false; // it has ended
+    b.state.beat = 16.5;
+    b.session.continue();
+    await b.settle();
+    expect(b.modes().at(-1)).toBe("next 5-6");
+    expect(b.engine.play).toHaveBeenCalledTimes(2);
+    expect(b.engine.play).toHaveBeenLastCalledWith(b.timeline, b.session.header, 12);
+    expect(b.session.live).toBe(true);
+    expect(b.session.ending).toBe(false);
   });
 
-  it("holds the song open while the next bars are on their way", async () => {
-    let release!: () => void;
-    gate = new Promise((r) => (release = r));
-    replies.push([program(['Chord("Am", 9, 1, 4)'])]);
-    session.continue();
-    expect(timeline.completeThroughBar).toBe(8);
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(timeline.completeThroughBar).toBe(Infinity);
-  });
-
-  it("resumes playback a bar early when the song ended before the new bars arrived", async () => {
-    let release!: () => void;
-    gate = new Promise((r) => (release = r));
-    replies.push([program(['Chord("Am", 9, 1, 4)', 'Chord("F", 10, 1, 4)'])]);
-    engine.isPlaying.mockReturnValue(true);
-    session.continue();
-    engine.isPlaying.mockReturnValue(false); // the last bar ran out while we waited
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(engine.play).toHaveBeenCalledTimes(2);
-    expect(engine.play).toHaveBeenLastCalledWith(timeline, session.header, 28);
-  });
-
-  it("keeps going for 8 more bars", async () => {
-    replies.push([program(['Chord("Am", 9, 1, 4)', 'Note("piano", "A4", 10, 1, 2)', 'Note("bass", "A2", 16, 1, 4)'])]);
-    session.continue();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(calls[1].req).toMatchObject({ mode: "continue", fromBar: 9, toBar: 16 });
-    expect(timeline.window(32, 64).length).toBeGreaterThan(0);
-    expect(session.header?.bars).toBe(16);
-    expect(timeline.completeThroughBar).toBe(Infinity);
+  it("stops writing when the page goes away", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.session.dispose();
+    await b.playTo(7);
+    expect(b.calls).toHaveLength(1);
   });
 });

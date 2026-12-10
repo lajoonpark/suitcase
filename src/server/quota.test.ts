@@ -16,9 +16,9 @@ describe("checkAndConsume", () => {
     expect(await checkAndConsume(redis, keys("a"), "song", today)).toEqual({ ok: false, remaining: 0 });
   });
 
-  it("allows 15 rewrites a day and denies the 16th", async () => {
-    for (let i = 0; i < 15; i++) await checkAndConsume(redis, keys("a"), "rewrite", today);
-    expect((await checkAndConsume(redis, keys("a"), "rewrite", today)).ok).toBe(false);
+  it("allows 120 sections a day and denies the next", async () => {
+    for (let i = 0; i < 120; i++) await checkAndConsume(redis, keys("a"), "section", today);
+    expect((await checkAndConsume(redis, keys("a"), "section", today)).ok).toBe(false);
     expect((await checkAndConsume(redis, keys("a"), "song", today)).ok).toBe(true);
   });
 

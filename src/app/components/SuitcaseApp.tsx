@@ -20,6 +20,7 @@ import { ByokDialog } from "./ByokDialog";
 import { ExportButton } from "./ExportButton";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
+import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
 
 function statusText(session: SongSession, ended: boolean): string {
@@ -28,10 +29,13 @@ function statusText(session: SongSession, ended: boolean): string {
   if (session.notice) {
     // The key dialog says the rest, so keep those short.
     const carriesOn = !ended && !NEEDS_KEY_CODES.has(session.notice.code);
-    return carriesOn ? `${session.notice.message} The current take keeps playing.` : session.notice.message;
+    if (!carriesOn) return session.notice.message;
+    return `${session.notice.message} ${session.live ? "The current take keeps playing." : "The band plays out what it has."}`;
   }
-  if (session.state === "playing") return ended ? "That's the song. Turn a knob, play it again, or keep going." : "Playing";
-  return "";
+  if (session.state !== "playing") return "";
+  if (ended) return session.live ? "The band is picking it up again…" : "That's the song. Play it again, or keep going.";
+  if (session.ending) return "Bringing it home…";
+  return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
 }
 
 export function SuitcaseApp() {
@@ -53,12 +57,13 @@ export function SuitcaseApp() {
     engine.setOnEnded(() => setEndedSong(session.header));
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(applyLevers(s.knobs));
-      if (s.grabbedAt !== prev.grabbedAt) session.holdRewrite();
-      if (s.lastReleaseAt !== prev.lastReleaseAt) session.rewrite();
+      if (s.grabbedAt !== prev.grabbedAt) session.knobGrabbed();
+      if (s.lastReleaseAt !== prev.lastReleaseAt) session.knobReleased();
     });
     return () => {
       unsubscribe();
       engine.setOnEnded(null);
+      session.dispose();
       engine.stop();
     };
   }, [engine, session]);
@@ -66,7 +71,20 @@ export function SuitcaseApp() {
   const compose = (p: string) => {
     setPrompt(p);
     void engine.start();
-    void session.compose(p);
+    void session.compose(p).then(() => {
+      // The field is for talking to the band now, unless the song has to be asked for again.
+      if (session.prompt === p && session.live) setPrompt((typed) => (typed === p ? "" : typed));
+    });
+  };
+
+  const steer = (direction: string) => {
+    setPrompt("");
+    session.steer(direction);
+  };
+
+  const stopNow = () => {
+    session.stopNow();
+    setEndedSong(session.header);
   };
 
   const playAgain = () => {
@@ -94,7 +112,7 @@ export function SuitcaseApp() {
   const keySaved = () => {
     closeKeyDialog();
     if (session.retryPrompt) compose(session.retryPrompt);
-    else if (session.notice) session.rewrite();
+    else if (session.notice) keepGoing();
   };
 
   const midiFile = () => {
@@ -105,7 +123,8 @@ export function SuitcaseApp() {
 
   const ended = endedSong !== null && endedSong === session.header;
   const hasSong = session.state !== "idle";
-  const canExtend = session.state === "playing";
+  const hasTake = session.state === "playing";
+  const onAir = hasTake && session.live && !session.ending && !ended;
   const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
   const status = statusText(session, ended);
 
@@ -114,6 +133,7 @@ export function SuitcaseApp() {
       <header className={styles.beam}>
         <h1 className={styles.wordmark}>Suitcase</h1>
         <p className={styles.tagline}>a band in your suitcase</p>
+        <Ticker session={session} />
         <span className={styles.recording} data-on={rolling || undefined} aria-hidden="true">
           Recording
         </span>
@@ -148,19 +168,29 @@ export function SuitcaseApp() {
       <Desk
         talk={
           <>
-            <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} hasSong={hasSong}>
+            <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} onSteer={onAir ? steer : undefined} hasSong={hasSong}>
               <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || !!session.notice || undefined}>
                 {status}
               </p>
             </PromptBar>
             <div className={styles.transport}>
               <Reels timeline={timeline} clock={engine} />
-              {canExtend && (
+              {onAir && (
+                <button type="button" className={styles.quietButton} onClick={() => session.end()}>
+                  End song
+                </button>
+              )}
+              {hasTake && session.ending && !ended && (
+                <button type="button" className={styles.quietButton} onClick={stopNow}>
+                  Stop now
+                </button>
+              )}
+              {hasTake && !session.live && (ended || !session.ending) && (
                 <button type="button" className={styles.quietButton} onClick={keepGoing}>
                   Keep going
                 </button>
               )}
-              {canExtend && ended && (
+              {hasTake && !session.live && ended && (
                 <button type="button" className={styles.quietButton} onClick={playAgain}>
                   Play again
                 </button>
@@ -173,7 +203,7 @@ export function SuitcaseApp() {
         machine={
           <>
             <Meters timeline={timeline} clock={engine} />
-            {canExtend && <ExportButton getFile={midiFile} />}
+            {hasTake && <ExportButton getFile={midiFile} />}
             <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
               Your key
             </button>
