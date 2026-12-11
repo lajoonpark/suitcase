@@ -1,5 +1,5 @@
 import { DRUM_MIDI } from "@/music/expand";
-import { LEVERS, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent } from "@/music/types";
+import { LEVERS, USUAL_VOLUMES, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent } from "@/music/types";
 
 /** "tempo:-,space:+" -> [{lever:"tempo",dir:-1},{lever:"space",dir:1}]. Unknown levers and bad tokens are skipped. */
 export function parseLevers(s: string): LeverPull[] {
@@ -74,6 +74,7 @@ export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixStat
     swing: 0.5 * at("swing"),
     density: 1 + 0.5 * at("density"),
     out: [],
+    volumes: USUAL_VOLUMES,
   };
 }
 

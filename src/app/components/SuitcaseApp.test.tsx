@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useBandStore } from "@/band/bandStore";
 import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import type { MixState } from "@/music/types";
+import { openPopovers } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
 const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null }));
@@ -149,6 +150,22 @@ describe("SuitcaseApp", () => {
     act(() => useBandStore.getState().setSound("violin"));
     expect(engine.cast!.piano).toBe("violin");
     act(() => useBandStore.getState().setOut("drums", true));
+    expect(engine.mix!.out).toEqual(["drums"]);
+    await act(() => new Promise((r) => setTimeout(r, 750)));
+    expect(replies.asked).toHaveLength(asked);
+  });
+
+  it("lets the listener touch the players once there is a song, without asking the AI", async () => {
+    const label = () => screen.queryByRole("button", { name: /^Change the drums player/ });
+    expect(label()).toBeNull();
+    openPopovers();
+    await playSong();
+    expect(label()).toBeInTheDocument();
+    const asked = replies.asked.length;
+    const drums = within(screen.getByRole("dialog", { name: "Drums" }));
+    fireEvent.change(drums.getByRole("slider", { name: "Volume" }), { target: { value: "50" } });
+    expect(engine.mix!.volumes.drums).toBe(0.5);
+    fireEvent.click(drums.getByRole("switch"));
     expect(engine.mix!.out).toEqual(["drums"]);
     await act(() => new Promise((r) => setTimeout(r, 750)));
     expect(replies.asked).toHaveLength(asked);

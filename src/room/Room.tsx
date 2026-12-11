@@ -100,7 +100,7 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
       for (const chair of CHAIRS) p.named.get(`glow-${chair}`)!.parentElement!.toggleAttribute("data-out", mix.out.includes(chair));
     }
     motion.current.now += (motion.current.target - motion.current.now) * EASE;
-    const levels = meterLevels(pose);
+    const levels = meterLevels(pose, mix.volumes);
     for (const name of CHAIRS) p.named.get(`glow-${name}`)!.style.opacity = Math.min(1, levels[name] * 0.85).toFixed(3);
 
     const pressed = new Set(pose.keys.map(foldIntoPiano));

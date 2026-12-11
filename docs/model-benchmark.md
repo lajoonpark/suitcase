@@ -30,7 +30,7 @@ The side-by-side comparison has not been run. The model was picked by hand: `SUI
 
 **Host to avoid:** OpenRouter's "Particle AI" stops sending text at repeating drum patterns and reports `length`: 3 of 3 answers cut off, against 0 of 13 from other hosts in the same test. `src/server/openrouter.ts` leaves it out.
 
-Routing, 12 requests each, without that host:
+Routing, 12 requests each, without that host (still `deepseek/deepseek-v4.1-flash-1017`):
 
 | routing | median | p90 | worst | cost per section |
 |---|---|---|---|---|
@@ -38,6 +38,17 @@ Routing, 12 requests each, without that host:
 | fastest, price capped | 2.2 s | 2.6 s | 2.6 s | $0.0005 |
 | lowest latency, price capped | 2.4 s | 2.8 s | 3.0 s | $0.0003 |
 | OpenRouter's default, price capped | 2.2 s | 2.9 s | 8.9 s | $0.0002 |
+
+2026-12-11, `meta/muse-ember-1.1:free` (the default since then), 18 requests at the lowest thinking setting, which it can't go below: no parse errors, $0.
+
+| sections of | median | worst | they last |
+|---|---|---|---|
+| 2 bars | 3.7 s | 4.0 s | 3.5 to 8.3 s |
+| 4 bars | 5.2 s | 13.5 s | 7.3 to 15.5 s |
+
+The music starts 2 to 4 s after the prompt. The slow one thought for 11 s before its first word; the app gives up on silence after 8 s and asks again.
+
+OpenRouter allows a free model 20 requests a minute and 50 a day, or 1,000 a day once 10 credits have been bought, for everyone who uses the same key together.
 
 ## Keeping a long song from looping
 

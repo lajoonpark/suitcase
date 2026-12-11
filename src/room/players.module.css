@@ -1,0 +1,356 @@
+/* Over the falling notes, in the same part of the glass as the room. */
+.players {
+  position: absolute;
+  inset: 0 0 clamp(56px, 17cqh, 140px) 0; /* same rule as .room */
+  pointer-events: none;
+}
+
+/* Under the instrument it belongs to: the same places as in room.module.css. */
+.player {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.player[data-chair="bass"] {
+  left: 9.5%;
+  --player: var(--color-bass);
+}
+
+.player[data-chair="guitar"] {
+  left: 28%;
+  --player: var(--color-guitar);
+}
+
+.player[data-chair="piano"] {
+  left: 51.5%;
+  --player: var(--color-piano);
+}
+
+.player[data-chair="drums"] {
+  left: 84.5%;
+  --player: var(--color-drums);
+}
+
+.label {
+  display: grid;
+  align-items: end;
+  padding: 6px 4px 5px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.tape {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 5px 8px;
+  border: 2.5px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+  font-family: var(--font-hand), cursive;
+  font-size: 17px;
+  line-height: 1;
+  white-space: nowrap;
+  transform: rotate(-1deg);
+  transition: transform 140ms ease-out;
+}
+
+.tape::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--player);
+}
+
+/* There is more behind it. */
+.tape::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 4px 1px 0 2px;
+  border: solid var(--ink);
+  border-width: 2.5px 0 0 2.5px;
+  transform: rotate(45deg);
+}
+
+.label:hover .tape {
+  transform: translateY(-2px);
+}
+
+.label:focus-visible {
+  outline: 0;
+}
+
+.label:focus-visible .tape {
+  outline: 3px solid #ffc65c;
+  outline-offset: 2px;
+}
+
+/* A slip of studio paper, like the key dialog. Centred where it can't be held to its label. */
+.note {
+  margin: auto;
+  width: min(292px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: 14px 16px 12px;
+  border: 4px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 6px 7px 0 rgba(31, 20, 16, 0.6);
+  overflow: auto;
+  pointer-events: auto;
+}
+
+@supports (position-area: block-start) {
+  .note {
+    inset: auto;
+    margin: 0 8px 6px;
+    position-area: block-start;
+    justify-self: anchor-center;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.note:popover-open {
+  display: grid;
+  gap: 10px;
+}
+
+.job {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.job::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--player);
+}
+
+.sounds {
+  display: grid;
+}
+
+.sound,
+.rest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.sound:hover,
+.rest:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sound input,
+.rest input {
+  appearance: none;
+  flex: 0 0 auto;
+  display: grid;
+  place-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2.5px solid var(--ink);
+  background: #fff7e4;
+  cursor: pointer;
+}
+
+.sound input {
+  border-radius: 50%;
+}
+
+.sound input:checked::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.sound:has(input:checked) {
+  font-weight: 600;
+}
+
+.volume {
+  display: grid;
+  grid-template-columns: auto 1fr 5ch;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 2px dashed rgba(31, 20, 16, 0.35);
+  font-size: 15px;
+}
+
+.volume span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume input {
+  --track: linear-gradient(to right, var(--player) calc(var(--filled) * 100%), #c9b48c 0);
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  border-radius: 3px;
+  background:
+    /* the usual volume, two thirds of the way */
+    linear-gradient(var(--ink), var(--ink)) calc(9px + (100% - 18px) * 2 / 3) 50% / 2.5px 22px no-repeat;
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.volume input:active {
+  cursor: grabbing;
+}
+
+.volume input::-webkit-slider-runnable-track {
+  height: 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  background: var(--track);
+}
+
+.volume input::-moz-range-track {
+  height: 5px;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  background: var(--track);
+}
+
+.volume input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 26px;
+  margin-top: -10.5px;
+  border: 2.5px solid var(--ink);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--mustard) 0 42%, var(--ink) 42% 58%, #c78a2c 58%);
+}
+
+.volume input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 26px;
+  border: 2.5px solid var(--ink);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--mustard) 0 42%, var(--ink) 42% 58%, #c78a2c 58%);
+}
+
+.directions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.direction {
+  min-height: 36px;
+  border: 2.5px solid var(--ink);
+  border-radius: 5px;
+  background: #fff7e4;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.direction:hover {
+  background: #ead2a0;
+}
+
+.direction[aria-pressed="true"] {
+  background: var(--mustard);
+  box-shadow: inset 0 3px 0 rgba(31, 20, 16, 0.28);
+}
+
+.rest input {
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  place-content: center start;
+  padding: 0 2px;
+}
+
+.rest input::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 140ms ease-out;
+}
+
+.rest input:checked {
+  background: var(--mustard);
+}
+
+.rest input:checked::before {
+  transform: translateX(16px);
+}
+
+.note :is(input, button):focus-visible {
+  outline: 3px solid #9c2a15;
+  outline-offset: 2px;
+}
+
+/* Phones and tablets: a thumb's worth, and long names on two lines. */
+@media (max-width: 1100px), (max-height: 560px) {
+  .label {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .sound,
+  .rest,
+  .direction {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 700px) {
+  .label {
+    padding-inline: 1px;
+  }
+
+  .tape {
+    max-width: 18cqw;
+    padding: 3px 4px;
+    font-size: 14px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .tape::before,
+  .tape::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tape,
+  .rest input::before {
+    transition: none;
+  }
+}

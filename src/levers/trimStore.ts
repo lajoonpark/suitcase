@@ -19,10 +19,11 @@ export const useTrimStore = create<TrimState>((set) => ({
   resetAll: () => set({ trims: NO_TRIMS }),
 }));
 
-/** Everything that shapes the sound: the feeling knobs, the faders, and who sits out. */
+/** Everything that shapes the sound: the feeling knobs, the faders, and how loud each player is, if they play at all. */
 export const deskMix = (): MixState => ({
   ...applyLevers(useKnobStore.getState().knobs, useTrimStore.getState().trims),
   out: useBandStore.getState().out,
+  volumes: useBandStore.getState().volumes,
 });
 
 /** The same, for a component that shows it. */
@@ -30,5 +31,6 @@ export function useDeskMix(): MixState {
   const knobs = useKnobStore((s) => s.knobs);
   const trims = useTrimStore((s) => s.trims);
   const out = useBandStore((s) => s.out);
-  return { ...applyLevers(knobs, trims), out };
+  const volumes = useBandStore((s) => s.volumes);
+  return { ...applyLevers(knobs, trims), out, volumes };
 }

@@ -9,6 +9,7 @@ export interface FakeNode {
   /** The arguments of each triggerAttackRelease. */
   played: unknown[][];
   releases: number;
+  gain: { value: number };
   /** Set to have the next triggers throw, as Tone does for a start time it can't use. */
   refuses?: boolean;
 }
@@ -35,7 +36,12 @@ export function fakeTone() {
       volume = { value: 0, rampTo() {} };
       frequency = { value: 0, rampTo() {} };
       wet = { rampTo() {} };
-      gain = { rampTo() {} };
+      gain = {
+        value: 1,
+        rampTo(value: number) {
+          this.value = value;
+        },
+      };
       ready = Promise.resolve();
       constructor(options?: unknown) {
         this.options = (typeof options === "object" && options !== null ? options : {}) as Record<string, unknown>;
@@ -62,7 +68,7 @@ export function fakeTone() {
     get = (note: string) => ({ buffer: `${this.options.baseUrl}${this.options.urls[note]}` });
   }
 
-  const kinds = ["Volume", "Limiter", "Reverb", "Filter", "Gain", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
+  const kinds = ["Volume", "Limiter", "Reverb", "Filter", "Gain", "WaveShaper", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
   return {
     nodes,
     loads,

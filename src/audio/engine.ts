@@ -165,7 +165,7 @@ export class AudioEngine implements PlaybackEngine {
 
   private async unpack(sound: Sound, rack: Rack): Promise<void> {
     const samples = await this.samples(sound);
-    if (!this.voices.has(sound)) this.voices.set(sound, createVoice(this.tone!, this.tone!.getContext(), sound, samples, rack.input));
+    if (!this.voices.has(sound)) this.voices.set(sound, createVoice(this.tone!, this.tone!.getContext(), sound, samples, rack.inputs[chairOf(sound)]));
   }
 
   /** Give a chair its new instrument, as soon as that can be played and if it is still wanted by then. */

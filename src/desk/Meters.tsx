@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { CHAIR_NAMES } from "@/band/sounds";
 import type { Timeline } from "@/music/timeline";
 import type { Instrument } from "@/music/types";
 import { meterLevels } from "@/room/pose";
@@ -14,13 +15,13 @@ const SWEEP_DEG = 92;
 const RISE = 0.4;
 const FALL = 0.09;
 
-/** One needle per instrument, in the same order as the room. */
+/** One needle per player, in the same order as the room. */
 export function Meters({ timeline, clock }: { timeline: Timeline; clock: BandClock }) {
   const root = useRef<HTMLUListElement>(null);
   const shown = useRef<Record<Instrument, number>>({ bass: 0, guitar: 0, piano: 0, drums: 0 });
 
-  useBandFrame(timeline, clock, ({ pose }) => {
-    const levels = meterLevels(pose);
+  useBandFrame(timeline, clock, ({ pose, mix }) => {
+    const levels = meterLevels(pose, mix.volumes);
     root.current?.querySelectorAll<SVGGElement>("[data-needle]").forEach((needle) => {
       const name = needle.dataset.needle as Instrument;
       const gap = levels[name] - shown.current[name];
@@ -44,7 +45,7 @@ export function Meters({ timeline, clock }: { timeline: Timeline; clock: BandClo
             <circle cx="48" cy="59" r="6" className={styles.meterPivot} />
           </svg>
           <span className={styles.meterLabel} data-instrument={name}>
-            {name}
+            {CHAIR_NAMES[name]}
           </span>
         </li>
       ))}

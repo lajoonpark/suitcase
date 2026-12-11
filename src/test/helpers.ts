@@ -10,3 +10,8 @@ export function ev(instrument: Instrument, midi: number, startBeat: number, leng
 export function k(label: string, value: number, levers: string): KnobSpec {
   return { kind: "knob", label, value, levers: parseLevers(levers) };
 }
+
+/** jsdom can't open a popover, and what is in a closed one has no name. Shows them all, for the rest of the file. */
+export function openPopovers(): void {
+  document.body.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
+}

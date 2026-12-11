@@ -13,6 +13,7 @@ import { Meters } from "@/desk/Meters";
 import { Reels } from "@/desk/Reels";
 import { Timeline } from "@/music/timeline";
 import type { SongHeader } from "@/music/types";
+import { Players } from "@/room/Players";
 import { Room } from "@/room/Room";
 import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
@@ -63,7 +64,7 @@ export function SuitcaseApp() {
     const unsubscribeFaders = useTrimStore.subscribe(() => engine.setMix(deskMix()));
     const unsubscribeBand = useBandStore.subscribe((s, prev) => {
       if (s.cast !== prev.cast) engine.setCast(s.cast);
-      if (s.out !== prev.out) engine.setMix(deskMix());
+      if (s.out !== prev.out || s.volumes !== prev.volumes) engine.setMix(deskMix());
     });
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(deskMix());
@@ -162,6 +163,7 @@ export function SuitcaseApp() {
             getMix={() => engine.currentMix()}
           />
         </div>
+        {session.header && <Players onNote={() => session.bandChanged()} />}
         {!hasSong && (
           <div className={styles.emptyState}>
             <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
