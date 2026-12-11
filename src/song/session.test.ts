@@ -163,12 +163,41 @@ describe("opening a song", () => {
     expect(b.session.error).toMatchObject({ code: "quota" });
   });
 
-  it("gives up on an opening that never arrives", async () => {
+  it("asks once more when the model says nothing, while the song before it plays on", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(STALL);
+    const done = b.session.compose("happy");
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(b.modes()).toEqual(["new", "new"]);
+    expect(b.session.prompt).toBe("sad");
+    expect(b.state.playing).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await done;
+    expect(b.modes().slice(0, 3)).toEqual(["new", "new", "new"]);
+    expect(b.session.prompt).toBe("happy");
+    expect(b.session.state).toBe("playing");
+  });
+
+  it("waits longer for a slow model the second time", async () => {
     const b = bench();
     b.replies.push(STALL);
     const done = b.session.compose("sad");
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(7_000);
+    b.state.writeMs = 12_000;
+    await vi.advanceTimersByTimeAsync(14_000);
     await done;
+    expect(b.calls.filter((c) => c.req.mode === "new")).toHaveLength(2);
+    expect(b.session.state).toBe("playing");
+  });
+
+  it("gives up on an opening that never arrives", async () => {
+    const b = bench();
+    b.replies.push(STALL, STALL);
+    const done = b.session.compose("sad");
+    await vi.advanceTimersByTimeAsync(34_000);
+    await done;
+    expect(b.calls).toHaveLength(2);
     expect(b.session.state).toBe("error");
     expect(b.session.error).toMatchObject({ code: "network" });
   });
