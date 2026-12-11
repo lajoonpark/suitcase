@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CAST } from "@/band/sounds";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import { Timeline } from "@/music/timeline";
+import type { NoteEvent } from "@/music/types";
 import { ev } from "@/test/helpers";
 import { AudioEngine } from "./engine";
 
@@ -211,5 +212,59 @@ describe("AudioEngine's band", () => {
     s.engine.setMix({ ...NEUTRAL_MIX, out: [] });
     expect(level("guitar")).toBe(1);
     expect(s.heard("guitar")).toBe(3); // nothing was skipped, so the note they come back on is sounding
+  });
+});
+
+describe("AudioEngine.render", () => {
+  beforeEach(() => {
+    tone.clock.time = 10;
+    fake.tone!.nodes.length = 0;
+    fake.tone!.renders.length = 0;
+  });
+
+  const render = async (events: NoteEvent[]) => {
+    const engine = new AudioEngine();
+    await engine.preload();
+    const before = fake.tone!.nodes.length;
+    const bytes = await engine.render(events, header, NEUTRAL_MIX, { ...DEFAULT_CAST, piano: "violin" });
+    const made = fake.tone!.nodes.slice(before);
+    /** When each note of an instrument sounds: its place in its take, and how long that take is. */
+    const played = (kind: string, folder = "") =>
+      made.flatMap((n) => (n.kind === kind && JSON.stringify(n.options.urls ?? "").includes(folder) ? n.played.map((args) => args[2]) : []));
+    return { engine, bytes, made, played };
+  };
+
+  it("plays the song into a file of its own, on the instruments of the cast, and leaves the one that is on alone", async () => {
+    const { engine, bytes, made, played } = await render([ev("piano", 60, 0), ev("bass", 40, 2, 2)]);
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("RIFF");
+    expect(bytes).toHaveLength(44 + 6 * 44100 * 4);
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.every((n) => fake.tone!.renders.includes(n.options.context as never))).toBe(true);
+    expect(played("Sampler", "violin")).toEqual([0]);
+    expect(played("Sampler", "bass")).toEqual([1]);
+    expect(engine.isPlaying()).toBe(false);
+  });
+
+  it("makes a long song in short takes, so that it doesn't take ever longer", async () => {
+    const { played } = await render(Array.from({ length: 10 }, (_, i) => ev("piano", 60, i * 2))); // one a second
+    expect(played("Sampler", "violin")).toEqual([0, 1, 2, 0, 1, 2, 0, 1, 2, 0]);
+    expect(fake.tone!.renders.filter((r) => r.seconds > 6)).toHaveLength(1); // only the one everything comes together in
+  });
+
+  it("records each kind of drum hit a few times, and no more", async () => {
+    const { made } = await render(Array.from({ length: 40 }, (_, i) => ev("drums", 36, i)));
+    expect(made.flatMap((n) => (n.kind === "MembraneSynth" ? n.played : []))).toHaveLength(3);
+  });
+
+  it("fails when an instrument can't be had, rather than leaving it out", async () => {
+    const engine = new AudioEngine();
+    fake.tone!.slow.add("harp");
+    await engine.preload();
+    const made = engine.render([ev("guitar", 60, 0)], header, NEUTRAL_MIX, { ...DEFAULT_CAST, guitar: "harp" });
+    const refused = expect(made).rejects.toThrow();
+    await new Promise((r) => setTimeout(r));
+    for (const l of fake.tone!.loads) if (l.baseUrl.includes("harp")) l.fail();
+    await refused;
+    fake.tone!.slow.clear();
   });
 });

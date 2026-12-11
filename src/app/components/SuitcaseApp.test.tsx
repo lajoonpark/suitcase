@@ -10,7 +10,7 @@ import { tapeFacts, tapeTitle } from "@/tape/tape";
 import { openDialogs, openPopovers, tape } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null, rendered: null as Cast | null }));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
@@ -24,6 +24,10 @@ vi.mock("@/audio/engine", () => ({
       engine.cast = cast;
     };
     setBars = () => {};
+    render = async (_events: unknown, _header: unknown, _mix: unknown, cast: Cast) => {
+      engine.rendered = cast;
+      return new Uint8Array(44);
+    };
     bpm = () => 70;
     nowBeat = () => engine.beat;
     currentMix = () => NEUTRAL_MIX;
@@ -319,5 +323,22 @@ describe("SuitcaseApp", () => {
     await press("Pick up “Empty Rooms”");
     expect(engine.playing).toBe(true);
     expect(replies.asked).toHaveLength(0);
+  });
+
+  it("takes the song home as audio or as MIDI, under its name, and keeps it on the shelf as it is", async () => {
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} });
+    expect(screen.queryByRole("button", { name: "Take it home" })).toBeNull();
+    await playSong();
+    act(() => useBandStore.getState().setSound("violin"));
+    await press("Take it home");
+    expect(useShelf.getState().tapes[0].program).toContain('Player("violin")');
+    await press("Audio file");
+    expect(engine.rendered).toMatchObject({ piano: "violin" });
+    await press("MIDI for Suno");
+    expect(saved).toEqual(["suitcase-empty-rooms.wav", "suitcase-empty-rooms.mid"]);
   });
 });

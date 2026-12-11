@@ -74,7 +74,7 @@ export function Shelf({ open, onClose, onPlay }: ShelfProps) {
       ) : (
         <p className={styles.dialogLead}>Every song you play lands here.</p>
       )}
-      <p className={styles.shelfNews} role="status">
+      <p className={styles.sheetNews} role="status">
         {damaged && `“${damaged}” is damaged and can't be played.`}
         {erased && `“${tapeTitle(erased.program)}” is erased.`}
         {erased && (

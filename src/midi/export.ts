@@ -52,10 +52,11 @@ export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixStat
   return midi.toArray();
 }
 
-export function midiFileName(title: string): string {
+/** "suitcase-empty-rooms.mid" */
+export function songFileName(title: string, ending: "mid" | "wav"): string {
   const slug = title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `suitcase-${slug || "song"}.mid`;
+  return `suitcase-${slug || "song"}.${ending}`;
 }

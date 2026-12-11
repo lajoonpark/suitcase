@@ -340,7 +340,7 @@
   font-size: 15px;
 }
 
-.button:hover:not(:disabled) {
+.button:hover:not(:disabled, [aria-disabled="true"]) {
   background: #f0b550;
 }
 
@@ -353,7 +353,7 @@
   background: #f7e6c2;
 }
 
-.button:active:not(:disabled),
+.button:active:not(:disabled, [aria-disabled="true"]),
 .quietButton:active:not(:disabled) {
   transform: translateY(3px);
   box-shadow: 0 1px 0 var(--ink);
@@ -561,7 +561,7 @@
   overflow-wrap: anywhere;
 }
 
-.shelfNews {
+.sheetNews {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -570,8 +570,29 @@
 }
 
 /* It stays in the page while it has nothing to say, so screen readers hear it when it does. */
-.shelfNews:empty {
+.sheetNews:empty {
   margin-top: -12px;
+}
+
+.takeaways {
+  list-style: none;
+  display: grid;
+  gap: 18px;
+}
+
+/* Every button as wide as the widest, what it makes beside it. */
+.takeaways li {
+  display: grid;
+  grid-template-columns: 158px 1fr;
+  align-items: center;
+  gap: 14px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.button[aria-disabled="true"] {
+  background: #a08a5e;
+  cursor: default;
 }
 
 /*

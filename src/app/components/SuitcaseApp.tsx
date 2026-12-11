@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
+import { renderPlan } from "@/audio/render";
 import { useBandStore } from "@/band/bandStore";
 import { useKnobStore } from "@/levers/knobStore";
 import { parkedFaders } from "@/levers/levers";
 import { deskMix, useTrimStore } from "@/levers/trimStore";
-import { exportMidi, midiFileName } from "@/midi/export";
+import { exportMidi, songFileName } from "@/midi/export";
 import { Desk } from "@/desk/Desk";
 import { Faders } from "@/desk/Faders";
 import { Meters } from "@/desk/Meters";
@@ -23,15 +24,24 @@ import { useShelf } from "@/tape/shelf";
 import { MAX_PROGRAM_CHARS, tapeTitle } from "@/tape/tape";
 import { Stage } from "@/view/Stage";
 import { ByokDialog } from "./ByokDialog";
-import { ExportButton } from "./ExportButton";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Shelf } from "./Shelf";
+import { TakeHome } from "./TakeHome";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
 
 /** Bars arrive in bursts. A song is put on the shelf once its newest ones have settled. */
 const SAVE_AFTER_MS = 250;
+
+function download(bytes: Uint8Array, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function statusText(session: SongSession, ended: boolean, replaying: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
@@ -58,6 +68,7 @@ export function SuitcaseApp() {
   const [dismissed, setDismissed] = useState<SessionError | null>(null);
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [takeHomeOpen, setTakeHomeOpen] = useState(false);
   /** The tape the song was last kept on. When it is gone from the shelf, the listener erased it. */
   const keptId = useRef<string | null>(null);
   const { timeline, engine, session } = useMemo(() => {
@@ -185,9 +196,19 @@ export function SuitcaseApp() {
     else if (session.notice) keepGoing();
   };
 
-  const midiFile = () => {
-    if (!session.header) return null;
-    return { bytes: exportMidi(timeline.all(), session.header, deskMix(), cast), name: midiFileName(session.header.title) };
+  const takeHome = () => {
+    keep();
+    setTakeHomeOpen(true);
+  };
+
+  const takeAudio = async () => {
+    const header = session.header!;
+    download(await engine.render(session.notes(), header, deskMix(), cast), songFileName(header.title, "wav"), "audio/wav");
+  };
+
+  const takeMidi = async () => {
+    const header = session.header!;
+    download(exportMidi(session.notes(), header, deskMix(), cast), songFileName(header.title, "mid"), "audio/midi");
   };
 
   const ended = endedSong !== null && endedSong === session.header;
@@ -293,7 +314,14 @@ export function SuitcaseApp() {
         machine={
           <>
             <Meters timeline={timeline} clock={engine} />
-            {hasTake && <ExportButton getFile={midiFile} />}
+            {hasTake && (
+              <div className={styles.export}>
+                <button type="button" className={styles.button} onClick={takeHome}>
+                  Take it home
+                </button>
+                <p className={styles.exportHint}>As audio, or MIDI for Suno.</p>
+              </div>
+            )}
             <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
               Your key
             </button>
@@ -302,6 +330,15 @@ export function SuitcaseApp() {
       />
 
       <Shelf open={shelfOpen} onClose={() => setShelfOpen(false)} onPlay={playTape} />
+      {header && (
+        <TakeHome
+          open={takeHomeOpen}
+          cut={takeHomeOpen && renderPlan(session.notes(), header, deskMix()).cut}
+          onClose={() => setTakeHomeOpen(false)}
+          onAudio={takeAudio}
+          onMidi={takeMidi}
+        />
+      )}
       <ByokDialog
         open={keyDialogOpen}
         reason={needsKey && problem?.code !== "bad_key" ? problem!.message : null}

@@ -4,9 +4,11 @@ import { BEATS_PER_BAR, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
 import type { PlaybackEngine } from "@/song/session";
+import { renderPlan, renderSong } from "./render";
 import { loadSamples, needsSamples, type SampleSet, type ToneModule } from "./samples";
 import { barToHold, selectDue, selectLate } from "./schedule";
 import { createRack, createVoice, type Rack, type Voice } from "./voices";
+import { encodeWav } from "./wav";
 
 /** The scheduler wakes this often (seconds)... */
 const TICK_SEC = 0.1;
@@ -117,6 +119,13 @@ export class AudioEngine implements PlaybackEngine {
       loading.catch(() => this.recordings.delete(sound)); // so it can be tried again
     }
     return loading;
+  }
+
+  /** The song as a WAV file, as it would sound with this desk and this band. The song that is on plays on. */
+  async render(events: NoteEvent[], header: SongHeader, mix: MixState, cast: Cast): Promise<Uint8Array> {
+    await this.preload();
+    const { channels, sampleRate } = await renderSong(this.tone!, renderPlan(events, header, mix), mix, cast, (sound) => this.samples(sound));
+    return encodeWav(channels, sampleRate);
   }
 
   setMix(m: MixState): void {

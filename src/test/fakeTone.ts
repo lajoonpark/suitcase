@@ -25,6 +25,7 @@ interface Load {
 export function fakeTone() {
   const nodes: FakeNode[] = [];
   const loads: Load[] = [];
+  const renders: { seconds: number }[] = [];
   /** Folders whose recordings wait for the test. Others are there at once. */
   const slow = new Set<string>();
 
@@ -74,11 +75,33 @@ export function fakeTone() {
     get = (note: string) => ({ buffer: `${this.options.baseUrl}${this.options.urls[note]}` });
   }
 
-  const kinds = ["Volume", "Limiter", "Reverb", "Filter", "Gain", "WaveShaper", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
+  /** Renders silence, and remembers how much of it. */
+  class OfflineContext {
+    destination = {};
+    constructor(
+      public channels: number,
+      public seconds: number,
+      public rate: number,
+    ) {
+      renders.push(this);
+    }
+    createBuffer = (channels: number, length: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return { getChannelData: (c: number) => data[c] };
+    };
+    render = async () => ({ get: () => this.createBuffer(this.channels, Math.ceil(this.seconds * this.rate)) });
+  }
+
+  class ToneAudioBuffer {
+    constructor(public buffer: unknown) {}
+  }
+
+  const kinds = ["ToneBufferSource", "Volume", "Limiter", "Reverb", "Filter", "Gain", "WaveShaper", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
   return {
     nodes,
     loads,
+    renders,
     slow,
-    module: { ...Object.fromEntries(kinds.map((k) => [k, node(k)])), ToneAudioBuffers } as Record<string, unknown>,
+    module: { ...Object.fromEntries(kinds.map((k) => [k, node(k)])), ToneAudioBuffers, ToneAudioBuffer, OfflineContext } as Record<string, unknown>,
   };
 }

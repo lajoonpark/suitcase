@@ -365,10 +365,16 @@ export class SongSession {
     return true;
   }
 
+  /** The notes of every bar that is finished. The one being written stays out of tapes and files. */
+  notes(): NoteEvent[] {
+    const { header } = this;
+    return header ? this.deps.timeline.all().filter((e) => !e.filler && barOf(e.startBeat) <= header.bars) : [];
+  }
+
   /** The song as far as it is written, with the desk as it stands. Null before there is one. */
   record(): SharedTape | null {
     const { header, prompt, direction } = this;
-    const events = header ? this.deps.timeline.all().filter((e) => !e.filler && barOf(e.startBeat) <= header.bars) : [];
+    const events = this.notes();
     if (!header || !events.length) return null;
     const { cast, out, notes, volumes } = useBandStore.getState();
     const program = songProgram(header, cast, useKnobStore.getState().knobs, events);
