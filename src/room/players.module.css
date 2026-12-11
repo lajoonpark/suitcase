@@ -94,7 +94,7 @@
   outline-offset: 2px;
 }
 
-/* A slip of studio paper, like the key dialog. Centred where it can't be held to its label. */
+/* A slip of studio paper, like the sheets. Centred where it can't be held to its label. */
 .note {
   margin: auto;
   width: min(292px, calc(100vw - 16px));
@@ -119,9 +119,32 @@
   }
 }
 
+/* Pulled up from its label, and put back down quicker. */
+.note {
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(12px) rotate(-1.5deg) scale(0.96);
+  transform-origin: 50% 100%;
+  /* Not the shorthand: the build would put it after transition-behavior and undo it. */
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 120ms;
+  transition-timing-function: ease-in;
+  transition-behavior: allow-discrete;
+}
+
 .note:popover-open {
   display: grid;
-  gap: 10px;
+  opacity: 1;
+  transform: none;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@starting-style {
+  .note:popover-open {
+    opacity: 0;
+    transform: translateY(12px) rotate(-1.5deg) scale(0.96);
+  }
 }
 
 .job {
@@ -350,6 +373,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tape,
+  .note,
+  .note:popover-open,
   .rest input::before {
     transition: none;
   }
