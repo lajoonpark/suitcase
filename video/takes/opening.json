@@ -1,0 +1,28 @@
+{
+ "v": 1,
+ "prompt": "a warm, bouncy folk tune for meeting a little band one player at a time, 100 bpm, with upright piano, acoustic guitar, upright bass and drum kit",
+ "program": "root = Song(\"First Hello\", 100, \"G\", \"major\", 9, [\nPlayer(\"upright piano\"),\nPlayer(\"acoustic guitar\"),\nPlayer(\"upright bass\"),\nPlayer(\"drum kit\"),\nKnob(\"warm welcome\", \"loudness:+,brightness:+,space:+\", 55),\nKnob(\"bouncy step\", \"tempo:+,density:+,swing:+\", 50),\nToggle(\"first hello\", \"brightness:+,loudness:+\", false)\n], [\nDrumPattern(1, 2, \"x.......x.......\", \"....x.......x...\", \"x.x.x.x.x.x.x.x.\"),\nChord(\"G\", 1, 1, 4, true),\nNote(\"bass\", \"G2\", 1, 1, 2, 0.8),\nNote(\"bass\", \"D3\", 1, 3, 1, 0.7),\nNote(\"bass\", \"B2\", 1, 4, 1, 0.75),\nNote(\"piano\", \"B4\", 1, 1, 1, 0.75),\nNote(\"piano\", \"D5\", 1, 2, 1, 0.7),\nNote(\"piano\", \"G5\", 1, 3, 2, 0.8),\nChord(\"C\", 2, 1, 4, true),\nNote(\"bass\", \"C3\", 2, 1, 2, 0.8),\nNote(\"bass\", \"G2\", 2, 3, 1, 0.7),\nNote(\"bass\", \"E3\", 2, 4, 1, 0.75),\nNote(\"piano\", \"E5\", 2, 1, 1, 0.75),\nNote(\"piano\", \"D5\", 2, 2, 1, 0.7),\nNote(\"piano\", \"C5\", 2, 3, 2, 0.8),\nDrumPattern(6, 3, \"x.......x.......\", \"....x.......x...\", \"x.x.x.x.x.x.x.x.\"),\nChord(\"C\", 6, 1, 4, true),\nNote(\"bass\", \"C3\", 6, 1, 2, 0.8),\nNote(\"bass\", \"G2\", 6, 3, 1, 0.7),\nNote(\"bass\", \"E3\", 6, 4, 1, 0.75),\nNote(\"piano\", \"E5\", 6, 1, 1, 0.75),\nNote(\"piano\", \"D5\", 6, 2, 1, 0.7),\nNote(\"piano\", \"C5\", 6, 3, 2, 0.8),\nChord(\"G\", 7, 1, 4, true),\nNote(\"bass\", \"G2\", 7, 1, 2, 0.8),\nNote(\"bass\", \"D3\", 7, 3, 1, 0.7),\nNote(\"bass\", \"B2\", 7, 4, 1, 0.75),\nNote(\"piano\", \"B4\", 7, 1, 1, 0.75),\nNote(\"piano\", \"D5\", 7, 2, 1, 0.7),\nNote(\"piano\", \"G5\", 7, 3, 2, 0.85),\nChord(\"D\", 8, 1, 4, true),\nNote(\"bass\", \"D3\", 8, 1, 2, 0.8),\nNote(\"bass\", \"A2\", 8, 3, 1, 0.7),\nNote(\"bass\", \"F#2\", 8, 4, 1, 0.75),\nNote(\"piano\", \"A4\", 8, 1, 1, 0.75),\nNote(\"piano\", \"G4\", 8, 2, 1, 0.7),\nNote(\"piano\", \"F#4\", 8, 3, 2, 0.8),\nDrumPattern(9, 1, \"X.....X.X.....X.\", \"....X.......X.X.\", \"X.X.X.X.X.X.X.XX\"),\nChord(\"G\", 9, 1, 4, true),\nNote(\"bass\", \"G2\", 9, 1, 2, 0.85),\nNote(\"bass\", \"D3\", 9, 3, 1, 0.75),\nNote(\"bass\", \"B2\", 9, 4, 1, 0.8),\nNote(\"piano\", \"G5\", 9, 1, 2, 0.85),\nNote(\"piano\", \"B5\", 9, 3, 2, 0.9)\n])\n",
+ "desk": {
+  "trims": {
+   "tempo": 0,
+   "loudness": 0,
+   "brightness": 0,
+   "space": 0,
+   "swing": 0,
+   "density": 0
+  },
+  "out": [],
+  "notes": {},
+  "volumes": {
+   "piano": 1,
+   "guitar": 1,
+   "bass": 1,
+   "drums": 1
+  },
+  "tempoRests": [
+   55,
+   50,
+   0
+  ]
+ }
+}
