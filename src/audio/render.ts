@@ -1,10 +1,11 @@
 import type { Cast, Sound } from "@/band/sounds";
 import { performed } from "@/levers/levers";
+import { touch } from "@/music/feel";
 import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
 import { breather } from "./breathe";
 import type { SampleSet, ToneModule } from "./samples";
 import { createTextures } from "./textures";
-import { createChannels, createMaster, createVoice, type Voice } from "./voices";
+import { createChannels, createMaster, createVoice, placeOf, type Places, type Voice } from "./voices";
 
 /** The longest audio file: ten minutes is 100 MB already. */
 export const MAX_RENDER_SEC = 600;
@@ -72,29 +73,31 @@ export async function renderSong(
 
   const context = new tone.OfflineContext(2, seconds, SAMPLE_RATE);
   const master = createMaster(tone, context, mix);
-  const band = context.createBuffer(2, Math.ceil(seconds * SAMPLE_RATE), SAMPLE_RATE);
-  const mixed = [band.getChannelData(0), band.getChannelData(1)];
+  /** What is played in each place, laid together. A place nobody stands in has none: ten minutes is 200 MB. */
+  const places: Partial<Record<keyof Places, AudioBuffer>> = {};
+  for (const chair of chairs) places[placeOf(chair)] ??= context.createBuffer(2, Math.ceil(seconds * SAMPLE_RATE), SAMPLE_RATE);
 
   /** Play these notes by themselves, counted from `fromSec`, up to the point where the last of them is silent. */
   const play = async (notes: PlannedNote[], fromSec: number, seconds: number): Promise<Float32Array[]> => {
     const own = new tone.OfflineContext(2, seconds, SAMPLE_RATE);
-    const { inputs } = createChannels(tone, own, mix, own.destination);
+    const { inputs } = createChannels(tone, own, mix, { room: own.destination, close: own.destination });
     const seats: Partial<Record<Instrument, Voice>> = {};
     const breathe = breather();
     for (const { event, atSec, durationSec } of notes) {
       const chair = event.instrument;
+      const { velocity, lateSec } = touch(event);
       await breathe();
       seats[chair] ??= createVoice(tone, own, cast[chair], samples.get(chair)!, inputs[chair]);
-      seats[chair].play(event.midi, atSec - fromSec, durationSec, Math.max(0.05, event.velocity));
+      seats[chair].play(event.midi, atSec - fromSec + lateSec, durationSec, velocity);
     }
     const played = (await own.render(false)).get()!;
     return [played.getChannelData(0), played.getChannelData(1)];
   };
 
-  const lay = (recording: Float32Array[], atSec: number) => {
+  const lay = (place: keyof Places, recording: Float32Array[], atSec: number) => {
     const at = Math.round(atSec * SAMPLE_RATE);
     recording.forEach((from, c) => {
-      const into = mixed[c];
+      const into = places[place]!.getChannelData(c);
       for (let i = 0, n = Math.min(from.length, into.length - at); i < n; i++) into[at + i] += from[i];
     });
   };
@@ -103,7 +106,7 @@ export async function renderSong(
     const kinds = new Map<string, PlannedNote[]>();
     for (const note of notes) {
       if (note.event.instrument !== "drums") continue;
-      const kind = `${note.event.midi} ${note.event.velocity.toFixed(2)}`;
+      const kind = `${note.event.midi} ${touch(note.event).velocity.toFixed(2)}`;
       kinds.set(kind, [...(kinds.get(kind) ?? []), note]);
     }
     const breathe = breather();
@@ -112,23 +115,29 @@ export async function renderSong(
       const recordings = await play(hits.slice(0, count).map((hit, i) => ({ ...hit, atSec: i * HIT_SEC })), 0, count * HIT_SEC);
       for (const [i, hit] of hits.entries()) {
         const from = (i % count) * HIT_SEC * SAMPLE_RATE;
-        lay(recordings.map((channel) => channel.subarray(from, from + HIT_SEC * SAMPLE_RATE)), hit.atSec);
+        lay("close", recordings.map((channel) => channel.subarray(from, from + HIT_SEC * SAMPLE_RATE)), hit.atSec);
         await breathe();
       }
     }
   };
 
-  const takes = takesOf(notes.filter((n) => n.event.instrument !== "drums"));
+  // Each place by itself: the master treats them differently.
+  const takes = (["room", "close"] as const).flatMap((place) =>
+    takesOf(notes.filter((n) => n.event.instrument !== "drums" && placeOf(n.event.instrument) === place)).map((take) => ({ ...take, place })),
+  );
   const layTakes = async () => {
     for (let take = takes.shift(); take; take = takes.shift()) {
       const end = Math.max(...take.notes.map((n) => n.atSec + n.durationSec));
-      lay(await play(take.notes, take.fromSec, end - take.fromSec + RING_SEC), take.fromSec);
+      lay(take.place, await play(take.notes, take.fromSec, end - take.fromSec + RING_SEC), take.fromSec);
     }
   };
   await Promise.all([layDrums(), ...Array.from({ length: AT_ONCE() }, layTakes)]);
 
   await master.ready;
-  new tone.ToneBufferSource({ context, url: new tone.ToneAudioBuffer(band) }).connect(master.input).start(0);
+  for (const place of ["room", "close"] as const) {
+    const played = places[place];
+    if (played) new tone.ToneBufferSource({ context, url: new tone.ToneAudioBuffer(played) }).connect(master.inputs[place]).start(0);
+  }
   if (mix.rain > 0 || mix.crackle > 0) {
     const textures = createTextures(tone, context, master.bus);
     textures.set({ rain: mix.rain, crackle: mix.crackle }, 0);

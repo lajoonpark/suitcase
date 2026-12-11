@@ -15,28 +15,33 @@ interface Recorded {
   volume: number;
 }
 
+/** Three takes of a soft hit (1-3) and three of a hard one (4-6) for each drum. */
+export const DRUM_TAKES = 3;
+const hits = (drum: string) => Array.from({ length: 2 * DRUM_TAKES }, (_, i) => `${drum}${i + 1}`);
+const DRUM_HITS = ["kick", "snare", "hat"].flatMap(hits);
+
 /** The sounds that were recorded. The others are made in the browser (see voices.ts). */
 export const RECORDED: Partial<Record<Sound, Recorded>> = {
   "upright piano": {
     folder: "piano",
     notes: ["C2", "F#2", "C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5", "D#5", "F#5", "A5", "C6", "F#6", "C7"],
     release: 1.2,
-    volume: -2,
+    volume: -3,
   },
   violin: { folder: "violin", notes: ["C4", "G4", "C5", "G5", "C6"], release: 0.35, volume: -1 },
   "acoustic guitar": {
     folder: "guitar",
     notes: ["C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5"],
     release: 0.8,
-    volume: -9,
+    volume: -6,
   },
   "electric guitar": {
     folder: "electric-guitar",
     notes: ["C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5"],
     release: 0.6,
-    volume: -5,
+    volume: -2,
   },
-  harp: { folder: "harp", notes: ["C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5"], release: 1.6, volume: -11 },
+  harp: { folder: "harp", notes: ["C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5"], release: 1.6, volume: -8 },
   "electric bass": { folder: "bass", notes: ["E1", "A#1", "E2", "A#2", "E3"], release: 0.4, volume: -4 },
   "upright bass": {
     folder: "upright-bass",
@@ -44,6 +49,8 @@ export const RECORDED: Partial<Record<Sound, Recorded>> = {
     release: 0.4,
     volume: -5,
   },
+  "drum kit": { folder: "drum-kit", notes: DRUM_HITS, release: 0.3, volume: 2 },
+  brushes: { folder: "brushes", notes: DRUM_HITS, release: 0.3, volume: 0 },
 };
 
 export const needsSamples = (sound: Sound): boolean => sound in RECORDED;

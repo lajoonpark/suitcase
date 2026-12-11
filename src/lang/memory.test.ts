@@ -19,29 +19,50 @@ const written = (bars: number) =>
 const full = (memory: string) => [...new Set([...memory.matchAll(/Note\("bass", "D2", (\d+),/g)].map((m) => Number(m[1])))];
 
 describe("songMemory", () => {
-  it("shows only the last two bars in full: what the model sees in full, it copies", () => {
-    expect(full(songMemory(header, written(12), 13))).toEqual([11, 12]);
+  it("shows the last two bars in full where something new begins: what the model sees in full, it copies", () => {
+    expect(full(songMemory(header, written(8), 9, 10))).toEqual([7, 8]);
   });
 
-  it("shows the opening again when it is time to bring it back", () => {
-    expect(full(songMemory(header, written(16), 17))).toEqual([1, 2, 3, 4, 15, 16]);
+  it("shows the bars that the next ones go like, so they can come back note for note", () => {
+    expect(full(songMemory(header, written(12), 13, 14))).toEqual([9, 10, 11, 12]);
+    expect(full(songMemory(header, written(16), 17, 18))).toEqual([1, 2, 15, 16]);
+    expect(songMemory(header, written(16), 17, 18)).toMatch(/to bring back:\nDrumPattern\(1, /);
   });
 
-  it("sums up the older bars as chords and tune", () => {
-    const memory = songMemory(header, written(12), 13);
-    expect(memory).toContain("9 Dm Bbmaj7 | 10 Gm A7");
-    expect(memory).toContain("9 D5 C5 | 10 G4 A4");
+  it("brings the beat along that was on in those bars, even when it began earlier", () => {
+    const bars = written(6);
+    bars.set(1, ['DrumPattern(1, 4, "X...", "....", "xxxx")', ...bar(2, ["Dm"], [])]);
+    bars.set(3, bar(4, ["Dm"], []));
+    expect(songMemory(header, bars, 7, 8)).toMatch(/to bring back:\nDrumPattern\(1, 4, "X\.\.\."/);
   });
 
-  it("names the chords of the key that have had a rest, but never pushes the sour diminished one", () => {
-    expect(songMemory(header, written(12), 13)).toMatch(/had a rest: F, Am, C\n/);
+  it("leaves out bars that were never written", () => {
+    const bars = written(12);
+    bars.delete(9);
+    bars.delete(10);
+    expect(songMemory(header, bars, 13, 14)).not.toMatch(/bring back/);
+  });
+
+  it("looks back at the hook for an ending", () => {
+    const memory = songMemory(header, written(12), 13, 14, true);
+    expect(memory).toContain("The hook of the song:");
+    expect(full(memory)).toEqual([1, 2, 11, 12]);
+  });
+
+  it("sums up the older bars as chords", () => {
+    expect(songMemory(header, written(12), 13)).toContain("9 Dm Bbmaj7 | 10 Gm A7");
+  });
+
+  it("names the chords of the key that have had a rest where something new begins, but never pushes the sour diminished one", () => {
+    expect(songMemory(header, written(8), 9)).toMatch(/had a rest: F, Am, C\n/);
+    expect(songMemory(header, written(12), 13)).not.toMatch(/had a rest/);
     const bMinor = songMemory({ ...header, key: "B" }, new Map([[1, bar(1, ["Bm"], [])]]), 2);
     expect(bMinor).toMatch(/had a rest: D, Em, F#m, G, A\n/);
   });
 
   it("says nothing about the key when it doesn't know the scale", () => {
-    expect(songMemory({ ...header, scale: "hirajoshi" }, written(4), 5)).not.toMatch(/had a rest/);
-    expect(songMemory({ ...header, key: "H" }, written(4), 5)).not.toMatch(/had a rest/);
+    expect(songMemory({ ...header, scale: "hirajoshi" }, written(8), 9)).not.toMatch(/had a rest/);
+    expect(songMemory({ ...header, key: "H" }, written(8), 9)).not.toMatch(/had a rest/);
   });
 
   it("keeps the drum pattern that is still running, even when it began earlier", () => {

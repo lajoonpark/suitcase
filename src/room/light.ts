@@ -1,3 +1,4 @@
+import { brightnessOf } from "@/levers/levers";
 import type { MixState } from "@/music/types";
 
 /** What the mix does to the room. lamps, haze and beam are 0..1; motion scales how far instruments move. */
@@ -19,7 +20,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 
 export function roomLight(mix: MixState, scale: string): RoomLight {
   // Undo applyLevers' curves to get back to how far each setting is turned, 0..1.
-  const brightness = clamp(Math.log(mix.filterHz / 600) / Math.log(20000 / 600), 0, 1);
+  const brightness = (brightnessOf(mix.filterHz) + 1) / 2;
   const dusk = DUSK_SCALES.test(scale);
   return {
     lamps: MIN_LAMPS + (1 - MIN_LAMPS) * brightness,

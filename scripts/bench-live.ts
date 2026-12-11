@@ -107,7 +107,7 @@ async function main() {
         direction: i >= dirAt ? dir : undefined,
         ...(fresh && { fresh: true }),
         knobs: knobs.map((k) => ({ label: k.label, value: k.kind === "toggle" ? k.value * 100 : k.value })),
-        context: songMemory(header, bars, from, to),
+        context: songMemory(header, bars, from, to, ending),
         band: playersOf(castFrom(players)).map((sound) => ({ sound })),
         fromBar: from,
         toBar: to,

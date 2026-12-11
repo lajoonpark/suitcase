@@ -1,28 +1,22 @@
-import { pitchToMidi } from "@/music/pitch";
+import { pitchClass, scaleSteps } from "@/music/scale";
 import type { SongHeader } from "@/music/types";
-import { partAt } from "./form";
+import { modelFor } from "./form";
 
-/** What the model sees in full it copies, so that is only what the next bar has to join on to. */
+/** What the model sees in full it copies, so that is what the next bars join on to, and the bars they are meant to go like. */
 const FULL_BARS = 2;
-const OPENING_BARS = 4;
+/** An ending looks back at the hook. */
+const HOOK_BARS = [1, 2];
 const SUMMARY_BARS = 8;
 const MAX_CHARS = 12_000;
 
-const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
-const MODES = ["major", "dorian", "phrygian", "lydian", "mixolydian", "minor", "locrian"];
 const LETTERS = "CDEFGAB";
-
-const pitchClass = (name: string): number | null => {
-  const midi = pitchToMidi(`${name}4`);
-  return midi === null ? null : midi % 12;
-};
 
 /** The plain chords of a key: D minor gives Dm, F, Gm, Am, Bb, C (not the diminished one). Empty when we don't know the scale. */
 function chordsOf(key: string, scale: string): string[] {
-  const mode = MODES.indexOf(scale.trim().toLowerCase().replace("ionian", "major").replace("aeolian", "minor"));
+  const steps = scaleSteps(scale);
   const tonic = pitchClass(key);
-  if (mode < 0 || tonic === null) return [];
-  const step = (i: number) => MAJOR_STEPS[(mode + i) % 7] + 12 * Math.floor((mode + i) / 7) - MAJOR_STEPS[mode];
+  if (!steps || tonic === null) return [];
+  const step = (i: number) => steps[i % 7] + 12 * Math.floor(i / 7);
   return Array.from({ length: 7 }, (_, i) => {
     const letter = LETTERS[(LETTERS.indexOf(key[0]) + i) % 7];
     const root = ["", "#", "b"].map((sign) => letter + sign).find((name) => pitchClass(name) === (tonic + step(i)) % 12);
@@ -38,34 +32,38 @@ function chordColour(symbol: string): string {
 }
 
 const symbols = (lines: string[]) => lines.flatMap((l) => /^Chord\("([^"]+)"/.exec(l)?.[1] ?? []);
-const tune = (lines: string[]) => lines.flatMap((l) => /^Note\("piano", "([^"]+)"/.exec(l)?.[1] ?? []);
+const isDrums = (line: string) => line.startsWith("DrumPattern");
 
 /**
- * What the model is told about the song so far: the last bars in full, the
- * older ones only as chords and tune, and the opening when it is due back.
- * `written` holds the OpenUI Lang lines of every bar.
+ * What the model is told about the song so far: the bars the next ones go like
+ * and the last two, in full, and the older ones only as chords. `written` holds
+ * the OpenUI Lang lines of every bar.
  */
-export function songMemory(header: SongHeader, written: Map<number, string[]>, fromBar: number, toBar = fromBar): string {
+export function songMemory(header: SongHeader, written: Map<number, string[]>, fromBar: number, toBar = fromBar, ending = false): string {
   const lines = (bar: number) => written.get(bar) ?? [];
   const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+  /** The beat that is on in this bar, even when it began earlier. */
+  const running = (bar: number) => range(1, bar).reverse().flatMap((b) => lines(b).filter(isDrums).slice(0, 1))[0];
+  /** These bars in full, with the beat that is on when they start. */
+  const inFull = (bars: number[]) => {
+    const all = bars.flatMap(lines);
+    const beat = bars.length ? running(bars[0]) : undefined;
+    return beat && !lines(bars[0]).some(isDrums) ? [beat, ...all] : all;
+  };
   const recent = range(Math.max(1, fromBar - SUMMARY_BARS), fromBar - 1);
-  const summary = (pick: (lines: string[]) => string[]) => recent.map((bar) => `${bar} ${pick(lines(bar)).join(" ") || "-"}`).join(" | ");
+  const summary = recent.map((bar) => `${bar} ${symbols(lines(bar)).join(" ") || "-"}`).join(" | ");
 
+  const wanted = range(fromBar, toBar);
+  const models = (ending ? HOOK_BARS : wanted.flatMap((bar) => modelFor(bar) ?? [])).filter((bar) => bar < fromBar && lines(bar).length);
+  const beginsNew = !ending && wanted.some((bar) => modelFor(bar) === null);
   const heard = new Set(recent.flatMap((bar) => symbols(lines(bar))).map(chordColour));
-  const rested = chordsOf(header.key, header.scale).filter((chord) => !heard.has(chordColour(chord)));
+  const rested = beginsNew ? chordsOf(header.key, header.scale).filter((chord) => !heard.has(chordColour(chord))) : [];
 
-  const firstFull = Math.max(1, fromBar - FULL_BARS);
-  const running = range(1, firstFull - 1).reverse().flatMap((bar) => lines(bar).filter((l) => l.startsWith("DrumPattern")))[0];
-  const last = range(firstFull, fromBar - 1).flatMap(lines);
-  if (running && !last.some((l) => l.startsWith("DrumPattern"))) last.unshift(running);
-
-  const bringsBack = partAt(fromBar) === "return" || partAt(toBar) === "return";
-  const opening = bringsBack ? range(1, Math.min(OPENING_BARS, firstFull - 1)).flatMap(lines) : [];
+  const last = inFull(range(Math.max(1, fromBar - FULL_BARS), fromBar - 1));
 
   const head = [
     `Song: ${JSON.stringify(header.title)}, ${header.bpm} BPM, ${header.key} ${header.scale}`,
-    `Chords just played, by bar: ${summary(symbols)}`,
-    `Tune just played, by bar: ${summary(tune)}`,
+    `Chords just played, by bar: ${summary}`,
     ...(rested.length ? [`Chords of the key that have had a rest: ${rested.join(", ")}`] : []),
   ].join("\n");
   let room = MAX_CHARS - head.length;
@@ -79,5 +77,5 @@ export function songMemory(header: SongHeader, written: Map<number, string[]>, f
     return kept.length ? `\n\n${title}\n${(keepEnd ? kept.reverse() : kept).join("\n")}` : "";
   };
   const end = block("The last bars, to join on to:", last, true);
-  return head + block("The opening idea:", opening, false) + end;
+  return head + block(ending ? "The hook of the song:" : "The bars to bring back:", inFull(models), false) + end;
 }

@@ -1,5 +1,6 @@
 import { chairOf, DEFAULT_CAST, playersOf, SOUND_NAMES, type Cast, type Sound } from "@/band/sounds";
 import { NEUTRAL_MIX, performed } from "@/levers/levers";
+import { touch } from "@/music/feel";
 import { BEATS_PER_BAR, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
@@ -263,6 +264,7 @@ export class AudioEngine implements PlaybackEngine {
   }
 
   private sound(e: NoteEvent, when: number, durationSec: number): void {
-    this.seats[e.instrument]?.play(e.midi, when, durationSec, Math.max(0.05, e.velocity));
+    const { velocity, lateSec } = touch(e);
+    this.seats[e.instrument]?.play(e.midi, when + lateSec, durationSec, velocity);
   }
 }

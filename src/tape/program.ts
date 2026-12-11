@@ -42,27 +42,27 @@ function drumLines(events: NoteEvent[]): [bar: number, line: string][] {
 const place = (e: Pick<NoteEvent, "midi" | "startBeat">) => `${e.midi}@${e.startBeat.toFixed(3)}`;
 
 /**
- * The chords these guitar notes came from. A chord's root is its lowest note,
- * so every note is tried as the root of every quality, and a chord fits when
- * all it would sound is there.
+ * The chords these guitar notes came from. Any of its notes can be a chord's
+ * root, so every note is tried as the root of every quality, from every moment
+ * one of them starts, and a chord fits when all it would sound is there.
  */
 function chordsIn(group: NoteEvent[]): ChordProps[] {
   const there = new Map(group.map((e) => [place(e), e]));
-  const pitches = new Set(group.map((e) => e.midi));
-  const fits = group.flatMap((root) =>
-    QUALITIES.filter((quality) => CHORD_INTERVALS[quality].every((i) => pitches.has(root.midi + i))).flatMap((quality) =>
+  const pitches = new Set(group.map((e) => e.midi % 12));
+  const starts = [...new Set(group.map((e) => e.startBeat))];
+  const symbols = [...pitches].flatMap((root) =>
+    QUALITIES.filter((quality) => CHORD_INTERVALS[quality].every((i) => pitches.has((root + i) % 12))).map(
+      (quality) => midiToPitch(root).replace(/-?\d+$/, "") + quality,
+    ),
+  );
+  const fits = symbols.flatMap((symbol) =>
+    starts.flatMap((startBeat) =>
       [true, false].flatMap((strum) => {
-        const chord: ChordProps = {
-          symbol: midiToPitch(root.midi).replace(/-?\d+$/, "") + quality,
-          bar: barOf(root.startBeat),
-          beat: beatOf(root.startBeat),
-          length: 1,
-          strum,
-        };
+        const chord: ChordProps = { symbol, bar: barOf(startBeat), beat: beatOf(startBeat), length: 1, strum };
         const notes = expandChord(chord).map(place);
         if (!notes.length || !notes.every((n) => there.has(n))) return [];
         // A note two chords share is as long as the first of them made it, so any of the notes can tell this chord's length.
-        const lengths = new Set(notes.map((n) => round4(there.get(n)!.lengthBeats + there.get(n)!.startBeat - root.startBeat)));
+        const lengths = new Set(notes.map((n) => round4(there.get(n)!.lengthBeats + there.get(n)!.startBeat - startBeat)));
         return [...lengths].map((length) => {
           const exact = expandChord({ ...chord, length }).filter((n) => Math.abs(there.get(place(n))!.lengthBeats - n.lengthBeats) < 0.001);
           return { chord: { ...chord, length }, all: notes, exact: exact.map(place) };

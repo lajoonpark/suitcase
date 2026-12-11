@@ -1,6 +1,7 @@
 import { createStreamingParser, type ElementNode } from "@openuidev/react-lang";
 import { SOUND_NAMES, type Sound } from "@/band/sounds";
 import { parseLevers } from "@/levers/levers";
+import { tuner } from "@/music/tune";
 import type { KnobSpec, SongHeader } from "@/music/types";
 import { library, type ChordProps, type DrumPatternProps, type NoteProps } from "./library";
 
@@ -105,6 +106,7 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
     const knob = toKnob(node);
     if (knob) result.knobs.push(knob);
   }
+  const tune = tuner(result.header?.key ?? "", result.header?.scale ?? "");
   for (const node of parts) {
     if (node.typeName === "DrumPattern") {
       result.drums.push(node.props as DrumPatternProps);
@@ -112,9 +114,10 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
       result.lastPartBar ||= 1;
     } else if (node.typeName === "Chord") {
       result.chords.push(node.props as ChordProps);
+      tune.chord(node.props as ChordProps);
       result.lastPartBar = (node.props as ChordProps).bar;
     } else if (node.typeName === "Note") {
-      result.notes.push(node.props as NoteProps);
+      result.notes.push(tune.note(node.props as NoteProps));
       result.lastPartBar = (node.props as NoteProps).bar;
     }
   }

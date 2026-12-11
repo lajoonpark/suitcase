@@ -99,20 +99,21 @@ describe("buildMessages", () => {
     expect(user).toContain("- drums: brushes");
   });
 
-  it("gives the song a shape: an idea, the idea again, a contrast, the idea back", () => {
+  it("gives the song a shape: a verse that repeats its hook, a chorus, the verse back", () => {
     const at = (fromBar: number) => userText({ ...section, fromBar, toBar: fromBar + 1 });
-    expect(at(3)).toMatch(/opening idea/i);
-    expect(at(9)).toMatch(/contrast/i);
-    expect(at(17)).toMatch(/bring the opening idea back/i);
-    expect(at(7)).toMatch(/close the phrase/i);
-    expect(at(5)).not.toMatch(/close the phrase/i);
+    expect(at(3)).toMatch(/answer the hook/i);
+    expect(at(5)).toMatch(/hook again, like bars 1\.\.2/i);
+    expect(at(9)).toMatch(/chorus begins/i);
+    expect(at(17)).toMatch(/verse is back, like bars 1\.\.2/i);
+    expect(at(7)).toMatch(/drum fill in bar 8/i);
+    expect(at(5)).not.toMatch(/drum fill in bar/i);
   });
 
   it("asks for an ending when the listener ends the song", () => {
     const user = userText({ ...section, mode: "ending" });
     expect(user).toMatch(/last bars/i);
     expect(user).toContain("bars 5..6");
-    expect(user).not.toMatch(/contrast|close the phrase/i);
+    expect(user).not.toMatch(/the plan for them|chorus begins/i);
   });
 
   it("shows short sections as examples, never a whole song", () => {

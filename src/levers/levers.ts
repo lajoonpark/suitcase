@@ -1,4 +1,5 @@
 import { DRUM_MIDI } from "@/music/expand";
+import { hash01 } from "@/music/hash";
 import { LEVERS, TEXTURES, USUAL_VOLUMES, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent, type Texture } from "@/music/types";
 
 const isLever = (name: string): name is Lever => (LEVERS as readonly string[]).includes(name);
@@ -85,6 +86,17 @@ export function trimFor(lever: Lever, position: number, knobs: KnobSpec[]): numb
   return low + Math.min(1, Math.max(0, position)) * (high - low) - inRange(lever, leverSums(knobs)[lever]);
 }
 
+/** How far up the treble goes with brightness at the bottom, in the middle (where recordings sound like themselves) and at the top. */
+const [DARKEST_HZ, USUAL_HZ, BRIGHTEST_HZ] = [600, 12000, 20000];
+
+/** -1..1 to the frequency the sound is cut above. */
+const filterFor = (brightness: number) =>
+  brightness < 0 ? USUAL_HZ * (DARKEST_HZ / USUAL_HZ) ** -brightness : USUAL_HZ * (BRIGHTEST_HZ / USUAL_HZ) ** brightness;
+
+/** The other way round. */
+export const brightnessOf = (filterHz: number): number =>
+  clamp1(filterHz < USUAL_HZ ? -Math.log(filterHz / USUAL_HZ) / Math.log(DARKEST_HZ / USUAL_HZ) : Math.log(filterHz / USUAL_HZ) / Math.log(BRIGHTEST_HZ / USUAL_HZ));
+
 /** Turn the current controls into mix settings the audio engine understands, without the AI. */
 export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixState {
   const sums = leverSums(knobs);
@@ -94,7 +106,7 @@ export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixStat
   return {
     tempoScale: 2 ** (0.5 * t),
     gainDb: 6 * l,
-    filterHz: 600 * (20000 / 600) ** ((b + 1) / 2),
+    filterHz: filterFor(b),
     reverbWet: 0.3 + 0.2 * s, // = 0.1 + 0.2(s+1), written to stay exact at s = 0
     swing: 0.5 * at("swing"),
     density: 1 + 0.5 * at("density"),
@@ -106,16 +118,6 @@ export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixStat
 }
 
 export const NEUTRAL_MIX: MixState = applyLevers([]);
-
-/** Deterministic hash of a string into [0, 1) (FNV-1a). */
-function hash01(id: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < id.length; i++) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0) / 2 ** 32;
-}
 
 /** A hi-hat on an odd 16th: the only thing density thins. */
 function isQuickHat(e: NoteEvent): boolean {
