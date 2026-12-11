@@ -29,6 +29,8 @@ const RETRY_MS = 800;
 const MAX_TRIES = 3;
 /** An answer that says nothing for this long has stalled. */
 const STALL_MS = 8000;
+/** The second time a new song is asked for, nothing better is left to do than wait: the free model can take 12 s to begin. */
+const PATIENT_STALL_MS = 25_000;
 const ENDING_BARS = 2;
 
 /** Failures that asking again won't fix. */
@@ -115,19 +117,23 @@ function lastBarCovered(events: NoteEvent[], fromBar: number, toBar: number): nu
   return last;
 }
 
-/** The model's answer, broken off as a dropped connection when it stalls. */
-async function* untilStalled(compose: ComposeFn, req: ComposeRequest, signal: AbortSignal): AsyncGenerator<string> {
+class Stalled extends Error {}
+
+/** The model's answer, broken off when it says nothing for too long. */
+async function* untilStalled(compose: ComposeFn, req: ComposeRequest, signal: AbortSignal, stallMs = STALL_MS): AsyncGenerator<string> {
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal.addEventListener("abort", stop, { once: true });
-  let timer = setTimeout(stop, STALL_MS);
+  let timer = setTimeout(stop, stallMs);
   try {
     for await (const chunk of compose(req, controller.signal)) {
       clearTimeout(timer);
       yield chunk;
-      timer = setTimeout(stop, STALL_MS);
+      timer = setTimeout(stop, stallMs);
     }
-    if (controller.signal.aborted) throw new Error("The answer stalled.");
+    if (controller.signal.aborted) throw new Stalled();
+  } catch (err) {
+    throw controller.signal.aborted && !signal.aborted ? new Stalled() : err;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
@@ -282,13 +288,13 @@ export class SongSession {
     };
 
     try {
-      // One more try when the answer breaks off before it can be played, or is
-      // only drums. Drums twice in a row are taken as what was asked for.
+      // One more try when the answer never comes, breaks off before it can be
+      // played, or is only drums. Drums twice in a row are taken as what was asked for.
       for (const lastTry of [false, true]) {
-        if (lastTry) begin();
+        if (lastTry && started) begin();
         const askedAt = performance.now();
         try {
-          for await (const chunk of untilStalled(compose, { mode: "new", prompt }, controller.signal)) {
+          for await (const chunk of untilStalled(compose, { mode: "new", prompt }, controller.signal, lastTry ? PATIENT_STALL_MS : STALL_MS)) {
             if (controller.signal.aborted) return;
             if (!started) begin();
             this.source += chunk;
@@ -297,7 +303,7 @@ export class SongSession {
           }
         } catch (err) {
           const refused = REFUSALS.has(toSessionError(err).code);
-          if (controller.signal.aborted || playing || !started || refused || lastTry) throw err;
+          if (controller.signal.aborted || playing || refused || lastTry || (!started && !(err instanceof Stalled))) throw err;
           continue;
         }
         if (controller.signal.aborted) return;
