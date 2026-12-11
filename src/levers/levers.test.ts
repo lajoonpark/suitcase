@@ -74,6 +74,12 @@ describe("keepAtDensity", () => {
 });
 
 describe("performed", () => {
+  it("drops the notes of a player who sits out, and only theirs", () => {
+    const mix = { ...NEUTRAL_MIX, out: ["bass"] as const };
+    expect(performed(ev("bass", 40, 0), mix)).toBeNull();
+    expect(performed(ev("piano", 69, 0), mix)).not.toBeNull();
+  });
+
   it("is what the band actually plays: density drops hats, swing delays offbeats", () => {
     const mix = { ...NEUTRAL_MIX, density: 0, swing: 0.3 };
     expect(performed(ev("drums", 42, 0.25), mix)).toBeNull();

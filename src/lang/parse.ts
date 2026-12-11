@@ -1,10 +1,13 @@
 import { createStreamingParser, type ElementNode } from "@openuidev/react-lang";
+import { SOUND_NAMES, type Sound } from "@/band/sounds";
 import { parseLevers } from "@/levers/levers";
 import type { KnobSpec, SongHeader } from "@/music/types";
 import { library, type ChordProps, type DrumPatternProps, type NoteProps } from "./library";
 
 export interface ParsedProgram {
   header: SongHeader | null;
+  /** Who plays, in writing order. */
+  players: Sound[];
   knobs: KnobSpec[];
   drums: DrumPatternProps[];
   chords: ChordProps[];
@@ -72,7 +75,7 @@ function gatherParts(text: string): { parts: ElementNode[]; errors: string[] } {
  * component never reaches the timeline. Never throws.
  */
 export function parseProgram(text: string, complete: boolean): ParsedProgram {
-  const result: ParsedProgram = { header: null, knobs: [], drums: [], chords: [], notes: [], errors: [], lastPartBar: 0 };
+  const result: ParsedProgram = { header: null, players: [], knobs: [], drums: [], chords: [], notes: [], errors: [], lastPartBar: 0 };
   const usable = complete ? text : text.slice(0, text.lastIndexOf("\n") + 1);
   if (!usable.trim()) return result;
 
@@ -91,6 +94,11 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
 
   result.header = toHeader(root.props);
   for (const node of elements(root.props.knobs)) {
+    if (node.typeName === "Player") {
+      const sound = SOUND_NAMES.find((s) => s === node.props.sound);
+      if (sound) result.players.push(sound);
+      continue;
+    }
     const knob = toKnob(node);
     if (knob) result.knobs.push(knob);
   }

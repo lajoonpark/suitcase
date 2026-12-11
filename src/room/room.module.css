@@ -108,6 +108,33 @@
   height: min(72cqh, 24cqw);
 }
 
+.instrument {
+  position: absolute;
+  inset: 0;
+  transition: opacity 300ms ease-out;
+  animation: set-down 320ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+/* A new instrument is put in its place, like a control on the desk. */
+@keyframes set-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8%);
+  }
+}
+
+/* Sitting this one out. */
+[data-out] .instrument {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .instrument {
+    animation: none;
+    transition: none;
+  }
+}
+
 .layer {
   position: absolute;
   inset: 0;
@@ -121,6 +148,7 @@
 }
 
 .layer[data-part^="guitar"],
+.layer[data-part^="piano"],
 .layer[data-part^="bass"] {
   transform-origin: 50% 92%;
 }

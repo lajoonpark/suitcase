@@ -1,5 +1,5 @@
 import { DRUM_MIDI } from "@/music/expand";
-import { LEVERS, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent } from "@/music/types";
+import { LEVERS, USUAL_VOLUMES, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent } from "@/music/types";
 
 /** "tempo:-,space:+" -> [{lever:"tempo",dir:-1},{lever:"space",dir:1}]. Unknown levers and bad tokens are skipped. */
 export function parseLevers(s: string): LeverPull[] {
@@ -73,6 +73,8 @@ export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixStat
     reverbWet: 0.3 + 0.2 * s, // = 0.1 + 0.2(s+1), written to stay exact at s = 0
     swing: 0.5 * at("swing"),
     density: 1 + 0.5 * at("density"),
+    out: [],
+    volumes: USUAL_VOLUMES,
   };
 }
 
@@ -108,12 +110,12 @@ export function swingOffset(startBeat: number, swing: number): number {
 }
 
 /**
- * The event as the band plays it under this mix: null when density drops it,
- * moved later when swing applies. Audio and the stage both use this, so what
+ * The event as the band plays it under this mix: null when density drops it or
+ * its player sits out, moved later when swing applies. Audio and the stage both use this, so what
  * you see is what you hear.
  */
 export function performed(e: NoteEvent, mix: MixState): NoteEvent | null {
-  if (!keepAtDensity(e, mix.density)) return null;
+  if (mix.out.includes(e.instrument) || !keepAtDensity(e, mix.density)) return null;
   const offset = swingOffset(e.startBeat, mix.swing);
   return offset ? { ...e, startBeat: e.startBeat + offset } : e;
 }

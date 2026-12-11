@@ -1,3 +1,5 @@
+import { useBandStore } from "@/band/bandStore";
+import { castFrom, chairOf, playersOf } from "@/band/sounds";
 import { formatBars } from "@/lang/format";
 import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
@@ -7,7 +9,7 @@ import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
-import type { NoteEvent, SongHeader } from "@/music/types";
+import { INSTRUMENTS, type NoteEvent, type SongHeader } from "@/music/types";
 
 /** Wait this long after the last knob release before asking for new bars. */
 export const STEER_DEBOUNCE_MS = 600;
@@ -90,8 +92,10 @@ function toSessionError(err: unknown): SessionError {
   };
 }
 
-function knobKey(knobs: { label: string; value: number }[]): string {
-  return JSON.stringify(knobs.map((k) => [k.label, k.value]));
+/** What the listener has asked for with the controls and of single players. A change means the coming bars should follow. */
+function wishes(): string {
+  const { notes } = useBandStore.getState();
+  return JSON.stringify([useKnobStore.getState().knobs.map((k) => [k.label, k.value]), INSTRUMENTS.map((chair) => notes[chair] ?? null)]);
 }
 
 /**
@@ -175,8 +179,8 @@ export class SongSession {
   private resumeAtBar: number | null = null;
   /** Every bar written so far, as clean OpenUI Lang lines. */
   private written = new Map<number, string[]>();
-  /** The knob values the latest bars were asked for with. */
-  private settledKnobs = "";
+  /** What the latest bars were asked for with. */
+  private settled = "";
   private listeners = new Set<Listener>();
   private writingListeners = new Set<Listener>();
 
@@ -209,13 +213,16 @@ export class SongSession {
     let started = false;
     let playing = false;
     let knobsFinal = false;
+    let cast = 0;
     const begin = () => {
       started = true;
       knobsFinal = false;
+      cast = 0;
       engine.stop();
       timeline.clear();
       useKnobStore.getState().setKnobs([]);
       useTrimStore.getState().resetAll();
+      useBandStore.getState().reset();
       this.prompt = prompt;
       this.direction = undefined;
       this.source = "";
@@ -231,9 +238,13 @@ export class SongSession {
       if (program.header && !this.header) this.header = { ...program.header, bars: OPENING_BARS };
       if (!knobsFinal) {
         const partsStarted = program.drums.length + program.chords.length + program.notes.length > 0;
+        if (program.players.length !== cast) {
+          cast = program.players.length;
+          useBandStore.getState().setCast(castFrom(program.players));
+        }
         if (program.knobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(program.knobs);
         knobsFinal = partsStarted || done;
-        if (knobsFinal) this.settledKnobs = knobKey(program.knobs);
+        if (knobsFinal) this.settled = wishes();
       }
       timeline.add(expandAll(program).filter((e) => barOf(e.startBeat) <= OPENING_BARS));
       const covered = lastBarCovered(timeline.all(), 1, OPENING_BARS);
@@ -327,8 +338,13 @@ export class SongSession {
     if (!this.canSteer()) return;
     this.knobTimer = setTimeout(() => {
       this.knobTimer = null;
-      if (this.canSteer() && knobKey(this.knobValues()) !== this.settledKnobs) this.writeAgain();
+      if (this.canSteer() && wishes() !== this.settled) this.writeAgain();
     }, STEER_DEBOUNCE_MS);
+  }
+
+  /** A player was asked for something: the coming bars follow, after the same wait as a knob. */
+  bandChanged(): void {
+    this.knobReleased();
   }
 
   /** Bring the song to a close: the band writes an ending and stops after it. */
@@ -464,8 +480,7 @@ export class SongSession {
     const fromBeat = (fromBar - 1) * BEATS_PER_BAR;
     // Bars that already hold something are swapped one by one, so the music never has a hole.
     const rewrite = timeline.all().some((e) => e.startBeat >= fromBeat && !e.filler) ? timeline.beginRewrite(fromBar) : null;
-    const knobs = this.knobValues();
-    this.settledKnobs = knobKey(knobs);
+    this.settled = wishes();
     const seen = new Set<string>();
     const arrived: NoteEvent[] = [];
     /** The last bar with music in it so far. An answer for other bars, or a short one, leaves the rest unwritten. */
@@ -502,7 +517,8 @@ export class SongSession {
         prompt: this.prompt,
         direction: this.direction,
         context: songMemory(this.header!, this.written, fromBar, toBar),
-        knobs: knobs.map((k) => ({ label: k.label, value: k.percent })),
+        knobs: this.knobValues(),
+        band: this.band(),
         fromBar,
         toBar,
       };
@@ -565,11 +581,18 @@ export class SongSession {
     for (const [bar, lines] of formatBars(program, fromBar, toBar)) this.written.set(bar, lines);
   }
 
+  private band(): ComposeRequest["band"] {
+    const { cast, notes } = useBandStore.getState();
+    return playersOf(cast).map((sound) => {
+      const note = notes[chairOf(sound)];
+      return note ? { sound, note } : { sound };
+    });
+  }
+
   private knobValues() {
     return useKnobStore.getState().knobs.map((k) => ({
       label: k.label,
-      value: k.value,
-      percent: k.kind === "toggle" ? k.value * 100 : k.value,
+      value: k.kind === "toggle" ? k.value * 100 : k.value,
     }));
   }
 

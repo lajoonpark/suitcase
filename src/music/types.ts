@@ -41,6 +41,11 @@ export interface KnobSpec {
   levers: LeverPull[];
 }
 
+/** How loud the listener wants each player: 0 is silent, 1 the usual. */
+export type Volumes = Readonly<Record<Instrument, number>>;
+export const USUAL_VOLUMES: Volumes = { piano: 1, guitar: 1, bass: 1, drums: 1 };
+export const MAX_VOLUME = 1.5;
+
 export interface MixState {
   tempoScale: number;
   gainDb: number;
@@ -48,6 +53,9 @@ export interface MixState {
   reverbWet: number;
   swing: number;
   density: number;
+  /** Players sitting out. */
+  out: readonly Instrument[];
+  volumes: Volumes;
 }
 
 export function eventId(instrument: Instrument, midi: number, startBeat: number): string {

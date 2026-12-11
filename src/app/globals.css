@@ -88,6 +88,24 @@ a {
   color: #4a3527;
 }
 
+/* Who plays, pencilled in under the key. */
+.song-band {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 3px;
+  list-style: none;
+  font-family: var(--font-hand), cursive;
+  font-size: 15px;
+  line-height: 1.15;
+  color: #4a3527;
+}
+
+.song-band li + li::before {
+  content: "·";
+  margin-inline: 6px;
+}
+
 /* Two to four controls share the row and size themselves to fit. */
 .knob-row {
   display: grid;

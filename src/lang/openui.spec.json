@@ -2,8 +2,12 @@
   "root": "Song",
   "components": {
     "Song": {
-      "signature": "Song(title: string, bpm: number, key: string, scale: string, bars: number, knobs: (Knob | Toggle)[], parts: (DrumPattern | Chord | Note)[])",
+      "signature": "Song(title: string, bpm: number, key: string, scale: string, bars: number, knobs: (Player | Knob | Toggle)[], parts: (DrumPattern | Chord | Note)[])",
       "description": "The whole song: header, the listener's controls, then every musical part."
+    },
+    "Player": {
+      "signature": "Player(sound: \"upright piano\" | \"music box\" | \"violin\" | \"acoustic guitar\" | \"electric guitar\" | \"harp\" | \"electric bass\" | \"upright bass\" | \"synth bass\" | \"drum kit\" | \"brushes\" | \"drum machine\")",
+      "description": "One of the four players in the band, and what they play on."
     },
     "Knob": {
       "signature": "Knob(label: string, levers: string, value?: number)",
@@ -34,7 +38,16 @@
       ],
       "notes": [
         "Write root = Song(...) first, with every part inline, one component per line.",
-        "Writing order inside Song: knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes."
+        "Writing order inside Song: players and knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes."
+      ]
+    },
+    {
+      "name": "Band",
+      "components": [
+        "Player"
+      ],
+      "notes": [
+        "Four players, one for each chair, at the start of the controls array when a song opens."
       ]
     },
     {
@@ -67,6 +80,9 @@
       "Song": {
         "$ref": "#/$defs/Song"
       },
+      "Player": {
+        "$ref": "#/$defs/Player"
+      },
       "Knob": {
         "$ref": "#/$defs/Knob"
       },
@@ -85,6 +101,7 @@
     },
     "required": [
       "Song",
+      "Player",
       "Knob",
       "Toggle",
       "DrumPattern",
@@ -115,6 +132,9 @@
             "type": "array",
             "items": {
               "anyOf": [
+                {
+                  "$ref": "#/$defs/Player"
+                },
                 {
                   "$ref": "#/$defs/Knob"
                 },
@@ -152,6 +172,33 @@
         ],
         "additionalProperties": false,
         "description": "The whole song: header, the listener's controls, then every musical part."
+      },
+      "Player": {
+        "type": "object",
+        "properties": {
+          "sound": {
+            "type": "string",
+            "enum": [
+              "upright piano",
+              "music box",
+              "violin",
+              "acoustic guitar",
+              "electric guitar",
+              "harp",
+              "electric bass",
+              "upright bass",
+              "synth bass",
+              "drum kit",
+              "brushes",
+              "drum machine"
+            ]
+          }
+        },
+        "required": [
+          "sound"
+        ],
+        "additionalProperties": false,
+        "description": "One of the four players in the band, and what they play on."
       },
       "Knob": {
         "type": "object",

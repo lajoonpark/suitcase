@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_CAST } from "@/band/sounds";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import { Timeline } from "@/music/timeline";
+import { ev } from "@/test/helpers";
 import { AudioEngine } from "./engine";
 
 /** Just enough of Tone: a clock the test moves, and a transport that remembers where it was before a restart. */
@@ -32,23 +34,17 @@ const tone = vi.hoisted(() => {
   return { clock, transport };
 });
 
-vi.mock("tone", () => {
-  class Part {
-    volume = { value: 0, rampTo() {} };
-    frequency = { value: 0, rampTo() {} };
-    wet = { rampTo() {} };
-    ready = Promise.resolve();
-    chain = () => this;
-    connect = () => this;
-    releaseAll = () => this;
-  }
+const fake = vi.hoisted(() => ({ tone: null as null | ReturnType<typeof import("@/test/fakeTone").fakeTone> }));
+
+vi.mock("tone", async () => {
+  const { fakeTone } = await import("@/test/fakeTone");
+  fake.tone = fakeTone();
   return {
-    Volume: Part, Limiter: Part, Reverb: Part, Filter: Part, Sampler: Part, MembraneSynth: Part, NoiseSynth: Part, MetalSynth: Part,
-    loaded: async () => {},
+    ...fake.tone.module,
     start: async () => {},
-    getDestination: () => new Part(),
+    getDestination: () => ({}),
     getTransport: () => tone.transport,
-    getContext: () => ({ lookAhead: 0, rawContext: { outputLatency: 0.02, baseLatency: 0.01 } }),
+    getContext: () => ({ lookAhead: 0, rawContext: { outputLatency: 0.02, baseLatency: 0.01 }, destination: {} }),
     immediate: () => tone.clock.time,
     now: () => tone.clock.time + 0.05,
   };
@@ -136,5 +132,84 @@ describe("AudioEngine at the end of a song", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(ended).not.toHaveBeenCalled();
     expect(engine.isPlaying()).toBe(true);
+  });
+});
+
+describe("AudioEngine's band", () => {
+  /** A playing engine, and the song's clock. One call of tick() plays what starts in the next quarter second. */
+  async function playing(events: ReturnType<typeof ev>[]) {
+    const nodes = fake.tone!.nodes;
+    nodes.length = fake.tone!.loads.length = 0;
+    tone.clock.time = 10;
+    const engine = new AudioEngine();
+    await engine.preload();
+    const timeline = new Timeline();
+    timeline.add(events);
+    timeline.markStreamPosition(0, true);
+    engine.play(timeline, { ...header, bars: 8 }, 0);
+    await engine.preload();
+    const tick = (beat: number) => tone.transport.tick(tone.clock.startedAt + beat / 2);
+    const settle = () => new Promise((r) => setTimeout(r));
+    const sampler = (folder: string) => nodes.find((n) => JSON.stringify(n.options.urls ?? "").includes(`/${folder}/`));
+    return { engine, timeline, nodes, tick, settle, heard: (folder: string) => sampler(folder)?.played.length ?? 0, sampler };
+  }
+  const tune = [0, 1, 2, 3].map((beat) => ev("piano", 69, beat));
+
+  beforeEach(() => fake.tone?.slow.clear());
+
+  it("plays a chair on the instrument it was given", async () => {
+    const s = await playing(tune);
+    await s.settle();
+    s.engine.setCast({ ...DEFAULT_CAST, piano: "violin" });
+    await s.settle();
+    s.tick(0);
+    expect([s.heard("violin"), s.heard("piano")]).toEqual([1, 0]);
+  });
+
+  it("stays on the old instrument until the new one has loaded", async () => {
+    const s = await (fake.tone!.slow.add("violin"), playing(tune));
+    s.engine.setCast({ ...DEFAULT_CAST, piano: "violin" });
+    await s.settle();
+    s.tick(0);
+    expect(s.heard("piano")).toBe(1);
+    fake.tone!.loads.find((l) => l.baseUrl.includes("violin"))!.finish();
+    await s.settle();
+    s.tick(1);
+    expect([s.heard("violin"), s.heard("piano")]).toEqual([1, 1]);
+  });
+
+  it("goes by the last choice, however late an earlier one loads", async () => {
+    const s = await (fake.tone!.slow.add("violin"), playing(tune));
+    s.engine.setCast({ ...DEFAULT_CAST, piano: "violin" });
+    s.engine.setCast({ ...DEFAULT_CAST, piano: "music box" });
+    await s.settle();
+    fake.tone!.loads.find((l) => l.baseUrl.includes("violin"))!.finish();
+    await s.settle();
+    s.tick(0);
+    expect(s.heard("violin")).toBe(0);
+    expect(s.nodes.find((n) => n.kind === "PolySynth")!.played).toHaveLength(1);
+  });
+
+  it("stays on the old instrument when the new one can't be loaded", async () => {
+    const s = await (fake.tone!.slow.add("violin"), playing(tune));
+    s.engine.setCast({ ...DEFAULT_CAST, piano: "violin" });
+    for (const l of fake.tone!.loads) if (l.baseUrl.includes("violin")) l.fail();
+    await s.settle();
+    s.tick(0);
+    expect(s.heard("piano")).toBe(1);
+  });
+
+  it("silences a player who sits out mid-note, and has them heard again mid-note: they play on, unheard", async () => {
+    const s = await playing([ev("guitar", 60, 0, 4), ev("guitar", 60, 4, 4), ev("guitar", 60, 8, 4)]);
+    const level = (folder: string) => s.sampler(folder)!.into!.gain.value;
+    s.tick(0);
+    s.engine.setMix({ ...NEUTRAL_MIX, out: ["guitar"] });
+    expect([level("guitar"), level("piano")]).toEqual([0, 1]);
+    s.tick(4);
+    s.timeline.add([ev("guitar", 64, 4.1, 3)]);
+    s.tick(5);
+    s.engine.setMix({ ...NEUTRAL_MIX, out: [] });
+    expect(level("guitar")).toBe(1);
+    expect(s.heard("guitar")).toBe(3); // nothing was skipped, so the note they come back on is sounding
   });
 });

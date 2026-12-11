@@ -1,11 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useBandStore } from "@/band/bandStore";
+import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import type { MixState } from "@/music/types";
+import { openPopovers } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null }));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
@@ -14,6 +17,9 @@ vi.mock("@/audio/engine", () => ({
     start = async () => {};
     setMix = (mix: MixState) => {
       engine.mix = mix;
+    };
+    setCast = (cast: Cast) => {
+      engine.cast = cast;
     };
     setBars = () => {};
     bpm = () => 70;
@@ -118,6 +124,16 @@ describe("SuitcaseApp", () => {
     expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
   });
 
+  it("says a finished song is playing again, not that it is being brought home", async () => {
+    await playSong();
+    await songEnds();
+    await press("Play again");
+    expect(engine.playing).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Playing it again$/);
+    await act(async () => engine.ended?.());
+    expect(screen.getByRole("status")).toHaveTextContent("That's the song.");
+  });
+
   it("passes what you type mid-song on to the band instead of starting over", async () => {
     await playSong();
     expect(screen.getByRole("textbox")).toHaveValue("");
@@ -136,6 +152,33 @@ describe("SuitcaseApp", () => {
     await playSong();
     expect(screen.getByText(/wrote bars 1–2/)).toBeInTheDocument();
     expect(screen.getByText(/Note\("piano", "B4", 8, 3, 2, 0\.75\)/)).toBeInTheDocument();
+  });
+
+  it("hands the band's instruments and who sits out to the sound, without asking the AI", async () => {
+    await playSong();
+    const asked = replies.asked.length;
+    act(() => useBandStore.getState().setSound("violin"));
+    expect(engine.cast!.piano).toBe("violin");
+    act(() => useBandStore.getState().setOut("drums", true));
+    expect(engine.mix!.out).toEqual(["drums"]);
+    await act(() => new Promise((r) => setTimeout(r, 750)));
+    expect(replies.asked).toHaveLength(asked);
+  });
+
+  it("lets the listener touch the players once there is a song, without asking the AI", async () => {
+    const label = () => screen.queryByRole("button", { name: /^Change the drums player/ });
+    expect(label()).toBeNull();
+    openPopovers();
+    await playSong();
+    expect(label()).toBeInTheDocument();
+    const asked = replies.asked.length;
+    const drums = within(screen.getByRole("dialog", { name: "Drums" }));
+    fireEvent.change(drums.getByRole("slider", { name: "Volume" }), { target: { value: "50" } });
+    expect(engine.mix!.volumes.drums).toBe(0.5);
+    fireEvent.click(drums.getByRole("switch"));
+    expect(engine.mix!.out).toEqual(["drums"]);
+    await act(() => new Promise((r) => setTimeout(r, 750)));
+    expect(replies.asked).toHaveLength(asked);
   });
 
   it("follows the faders at once without asking the AI, until a new song starts", async () => {

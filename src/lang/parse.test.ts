@@ -36,6 +36,13 @@ describe("parseProgram", () => {
     expect(bad.chords).toHaveLength(1);
     expect(bad.errors.length).toBeGreaterThan(0);
   });
+
+  it("reads who plays, and skips a player it does not know", () => {
+    const source = 'root = Song("t", 90, "C", "major", 2, [Player("violin"), Player("kazoo"), Player("brushes"), Knob("hope", "tempo:+", 50)], [])\n';
+    const p = parseProgram(source, true);
+    expect(p.players).toEqual(["violin", "brushes"]);
+    expect(p.knobs).toHaveLength(1);
+  });
 });
 
 // The model does not always keep every part in the one array it is asked for.

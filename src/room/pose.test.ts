@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ev } from "@/test/helpers";
+import { USUAL_VOLUMES } from "@/music/types";
 import { bandPose, meterLevels } from "./pose";
 
 const SPB = 0.5; // 120 BPM
@@ -48,12 +49,18 @@ describe("bandPose", () => {
 
 describe("meterLevels", () => {
   it("reads zero for instruments the song doesn't have", () => {
-    const levels = meterLevels(bandPose([ev("piano", 64, 0)], 0, SPB));
+    const levels = meterLevels(bandPose([ev("piano", 64, 0)], 0, SPB), USUAL_VOLUMES);
     expect(levels).toMatchObject({ drums: 0, bass: 0, guitar: 0 });
     expect(levels.piano).toBeCloseTo(0.7);
   });
 
+  it("follows each player's volume, up to full", () => {
+    const pose = { bass: 0.6, guitar: 0.6, piano: 0.8, kick: 0, snare: 0, hat: 0, keys: [] };
+    const levels = meterLevels(pose, { ...USUAL_VOLUMES, bass: 0.5, piano: 1.5 });
+    expect(levels).toEqual({ bass: 0.3, guitar: 0.6, piano: 1, drums: 0 });
+  });
+
   it("shows the loudest drum", () => {
-    expect(meterLevels({ bass: 0, guitar: 0, piano: 0, kick: 0.2, snare: 0.9, hat: 0.4, keys: [] }).drums).toBe(0.9);
+    expect(meterLevels({ bass: 0, guitar: 0, piano: 0, kick: 0.2, snare: 0.9, hat: 0.4, keys: [] }, USUAL_VOLUMES).drums).toBe(0.9);
   });
 });

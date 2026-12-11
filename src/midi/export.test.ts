@@ -1,9 +1,11 @@
 import { Midi } from "@tonejs/midi";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CAST } from "@/band/sounds";
 import { sadExample } from "@/lang/fixtures/sad";
 import { parseProgram } from "@/lang/parse";
 import { applyLevers, NEUTRAL_MIX, swingOffset } from "@/levers/levers";
 import { expandAll } from "@/music/expand";
+import { USUAL_VOLUMES } from "@/music/types";
 import { ev, k } from "@/test/helpers";
 import { exportMidi, midiFileName } from "./export";
 
@@ -16,8 +18,26 @@ describe("exportMidi", () => {
   const midi = new Midi(exportMidi(events, header, lonely));
 
   it("writes one named track per instrument, drums on channel 10", () => {
-    expect(midi.tracks.map((t) => t.name).sort()).toEqual(["Bass", "Drums", "Guitar", "Piano"]);
-    expect(midi.tracks.find((t) => t.name === "Drums")!.channel).toBe(9);
+    expect(midi.tracks.map((t) => t.name).sort()).toEqual(["Acoustic guitar", "Drum kit", "Electric bass", "Upright piano"]);
+    expect(midi.tracks.find((t) => t.name === "Drum kit")!.channel).toBe(9);
+  });
+
+  it("says which instrument plays each track", () => {
+    const cast = { ...DEFAULT_CAST, piano: "violin", guitar: "harp" } as const;
+    const midi = new Midi(exportMidi(events, header, NEUTRAL_MIX, cast));
+    expect(midi.tracks.map((t) => [t.name, t.instrument.number])).toEqual([["Violin", 40], ["Harp", 46], ["Electric bass", 33], ["Drum kit", 0]]);
+  });
+
+  it("leaves out a player who sits out", () => {
+    const midi = new Midi(exportMidi(events, header, { ...NEUTRAL_MIX, out: ["bass"] }));
+    expect(midi.tracks.map((t) => t.name)).not.toContain("Electric bass");
+  });
+
+  it("sets each track's volume once the listener has changed one, and leaves room to go up", () => {
+    const volumeOf = (volumes: typeof USUAL_VOLUMES) =>
+      new Midi(exportMidi(events, header, { ...NEUTRAL_MIX, volumes })).tracks.map((t) => t.controlChanges[7]?.map((c) => Math.round(c.value * 127))[0]);
+    expect(volumeOf(USUAL_VOLUMES)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(volumeOf({ ...USUAL_VOLUMES, bass: 0, drums: 1.5 })).toEqual([84, 84, 0, 127]);
   });
 
   it("records the key as text, never as a (mis-encoded) key signature", () => {
@@ -31,7 +51,7 @@ describe("exportMidi", () => {
 
   it("keeps note pitches and positions", () => {
     const firstPiano = events.filter((e) => e.instrument === "piano").sort((a, b) => a.startBeat - b.startBeat)[0];
-    const note = midi.tracks.find((t) => t.name === "Piano")!.notes[0];
+    const note = midi.tracks.find((t) => t.name === "Upright piano")!.notes[0];
     expect(note.midi).toBe(firstPiano.midi);
     expect(note.ticks).toBe(firstPiano.startBeat * midi.header.ppq);
   });

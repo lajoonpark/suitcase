@@ -1,7 +1,7 @@
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 
 /** Used when SUITCASE_MODEL is unset. Not benchmarked yet (docs/model-benchmark.md). */
-export const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+export const DEFAULT_MODEL = "meta/muse-ember-1.1:free";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -10,6 +10,8 @@ export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
  * ("x.x.x.x.") and reports "length" (3 of 3 tries on 2026-12-11; other hosts 0 of 13).
  */
 const BROKEN_HOSTS = ["particle-ai"];
+/** Models that always think, and refuse a request that says not to. */
+const ALWAYS_THINKS = /^meta\/muse-/;
 /** Far more than a few bars need: a runaway answer stops here. */
 const MAX_TOKENS = 3000;
 
@@ -63,7 +65,7 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
       temperature: 0.8,
       max_tokens: MAX_TOKENS,
       // Thinking first would delay the music and eat into max_tokens.
-      reasoning: { effort: "none" },
+      reasoning: { effort: ALWAYS_THINKS.test(opts.model) ? "minimal" : "none" },
       provider: { sort: "throughput", ignore: BROKEN_HOSTS },
       usage: { include: true },
     }),

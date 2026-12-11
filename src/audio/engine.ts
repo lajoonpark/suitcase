@@ -1,12 +1,12 @@
+import { chairOf, DEFAULT_CAST, playersOf, SOUND_NAMES, type Cast, type Sound } from "@/band/sounds";
 import { NEUTRAL_MIX, performed } from "@/levers/levers";
-import { DRUM_MIDI } from "@/music/expand";
 import { BEATS_PER_BAR, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
-import type { MixState, NoteEvent, SongHeader } from "@/music/types";
+import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
 import type { PlaybackEngine } from "@/song/session";
+import { loadSamples, needsSamples, type SampleSet, type ToneModule } from "./samples";
 import { barToHold, selectDue, selectLate } from "./schedule";
-
-type ToneModule = typeof import("tone");
+import { createRack, createVoice, type Rack, type Voice } from "./voices";
 
 /** The scheduler wakes this often (seconds)... */
 const TICK_SEC = 0.1;
@@ -15,42 +15,6 @@ const HORIZON_SEC = 0.25;
 /** How far back to look for late notes that are still sounding. */
 const LATE_LOOKBACK_BEATS = 16;
 
-const SAMPLE_SETS = {
-  piano: {
-    baseUrl: "/samples/piano/",
-    notes: ["C2", "F#2", "C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5", "D#5", "F#5", "A5", "C6", "F#6", "C7"],
-    release: 1.2,
-    volume: -2,
-  },
-  guitar: {
-    baseUrl: "/samples/guitar/",
-    notes: ["C3", "D#3", "F#3", "A3", "C4", "D#4", "F#4", "A4", "C5"],
-    release: 0.8,
-    volume: -9,
-  },
-  bass: {
-    baseUrl: "/samples/bass/",
-    notes: ["E1", "A#1", "E2", "A#2", "E3"],
-    release: 0.4,
-    volume: -4,
-  },
-} as const;
-
-/** "F#2" -> "Fs2.mp3" (the sample files' naming). */
-const fileFor = (note: string) => `${note.replace("#", "s")}.mp3`;
-
-interface Voices {
-  piano: import("tone").Sampler;
-  guitar: import("tone").Sampler;
-  bass: import("tone").Sampler;
-  kick: import("tone").MembraneSynth;
-  snare: import("tone").NoiseSynth;
-  hat: import("tone").MetalSynth;
-  filter: import("tone").Filter;
-  reverb: import("tone").Reverb;
-  volume: import("tone").Volume;
-}
-
 /**
  * Tone.js playback. Everything is scheduled from the shared Timeline against
  * Tone's Transport, and `nowBeat()` reads that same clock, so what you see
@@ -58,7 +22,13 @@ interface Voices {
  */
 export class AudioEngine implements PlaybackEngine {
   private tone: ToneModule | null = null;
-  private voices: Voices | null = null;
+  private rack: Rack | null = null;
+  /** Every instrument that has been unpacked so far. */
+  private voices = new Map<Sound, Voice>();
+  private recordings = new Map<Sound, Promise<SampleSet | null>>();
+  /** Who is meant to play, and who does: an instrument still loading leaves the last one in its chair. */
+  private cast: Cast = DEFAULT_CAST;
+  private seats: Partial<Record<Instrument, Voice>> = {};
   private loading: Promise<void> | null = null;
   private mix: MixState = NEUTRAL_MIX;
   private timeline: Timeline | null = null;
@@ -112,9 +82,7 @@ export class AudioEngine implements PlaybackEngine {
     this.repeatId = null;
     transport.stop();
     transport.cancel();
-    this.voices?.piano.releaseAll();
-    this.voices?.guitar.releaseAll();
-    this.voices?.bass.releaseAll();
+    for (const voice of this.voices.values()) voice.releaseAll();
   }
 
   /** Called on the main thread when a finished song reaches its end. */
@@ -131,13 +99,30 @@ export class AudioEngine implements PlaybackEngine {
     return this.playing;
   }
 
+  /** Who plays from now on. What already sounds rings out on the instrument it was played on. */
+  setCast(cast: Cast): void {
+    const before = this.cast;
+    this.cast = cast;
+    if (!this.rack) return; // load() seats them
+    for (const sound of playersOf(cast)) if (sound !== before[chairOf(sound)]) void this.seat(sound);
+  }
+
+  /** One instrument's recordings, fetched once; null when it needs none. */
+  samples(sound: Sound): Promise<SampleSet | null> {
+    if (!needsSamples(sound)) return Promise.resolve(null);
+    let loading = this.recordings.get(sound);
+    if (!loading) {
+      loading = this.tone ? loadSamples(this.tone, sound) : this.preload().then(() => loadSamples(this.tone!, sound));
+      this.recordings.set(sound, loading);
+      loading.catch(() => this.recordings.delete(sound)); // so it can be tried again
+    }
+    return loading;
+  }
+
   setMix(m: MixState): void {
     this.mix = m;
-    if (!this.tone || !this.voices) return;
-    const v = this.voices;
-    v.filter.frequency.rampTo(m.filterHz, 0.15);
-    v.reverb.wet.rampTo(m.reverbWet, 0.15);
-    v.volume.volume.rampTo(m.gainDb, 0.15);
+    if (!this.tone || !this.rack) return;
+    this.rack.setMix(m, 0.15);
     // Only when it changes: Tone can't ramp from a tempo to itself, and drops clock ticks trying.
     const tempo = this.header ? this.header.bpm * m.tempoScale : this.tempo;
     if (Math.abs(tempo - this.tempo) < 0.01) return;
@@ -167,53 +152,29 @@ export class AudioEngine implements PlaybackEngine {
     this.tone = Tone;
     Tone.getContext().lookAhead = 0.05;
 
-    const volume = new Tone.Volume(this.mix.gainDb);
-    const limiter = new Tone.Limiter(-1);
-    const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: this.mix.reverbWet });
-    const filter = new Tone.Filter({ type: "lowpass", frequency: this.mix.filterHz, rolloff: -12 });
-    filter.chain(reverb, volume, limiter, Tone.getDestination());
+    const rack = createRack(Tone, Tone.getContext(), this.mix);
+    await Promise.all([rack.ready, ...playersOf(DEFAULT_CAST).map((sound) => this.unpack(sound, rack))]);
+    for (const sound of playersOf(DEFAULT_CAST)) this.seats[chairOf(sound)] = this.voices.get(sound);
+    this.rack = rack;
+    for (const sound of playersOf(this.cast)) void this.seat(sound);
+    // The rest of the instruments come in behind, so a swap doesn't have to wait for them.
+    for (const sound of SOUND_NAMES) void this.samples(sound).catch(() => undefined);
+  }
 
-    const sampler = (set: (typeof SAMPLE_SETS)[keyof typeof SAMPLE_SETS]) =>
-      new Tone.Sampler({
-        urls: Object.fromEntries(set.notes.map((n) => [n, fileFor(n)])),
-        baseUrl: set.baseUrl,
-        release: set.release,
-        volume: set.volume,
-      }).connect(filter);
+  private async unpack(sound: Sound, rack: Rack): Promise<void> {
+    const samples = await this.samples(sound);
+    if (!this.voices.has(sound)) this.voices.set(sound, createVoice(this.tone!, this.tone!.getContext(), sound, samples, rack.inputs[chairOf(sound)]));
+  }
 
-    const kick = new Tone.MembraneSynth({
-      pitchDecay: 0.04,
-      octaves: 6,
-      envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 },
-      volume: -4,
-    }).connect(filter);
-    const snare = new Tone.NoiseSynth({
-      noise: { type: "white" },
-      envelope: { attack: 0.001, decay: 0.16, sustain: 0, release: 0.05 },
-      volume: -14,
-    }).connect(filter);
-    const hat = new Tone.MetalSynth({
-      envelope: { attack: 0.001, decay: 0.05, release: 0.02 },
-      harmonicity: 5.1,
-      modulationIndex: 32,
-      resonance: 6000,
-      octaves: 1.5,
-      volume: -30,
-    }).connect(filter);
-    hat.frequency.value = 250;
-
-    this.voices = {
-      piano: sampler(SAMPLE_SETS.piano),
-      guitar: sampler(SAMPLE_SETS.guitar),
-      bass: sampler(SAMPLE_SETS.bass),
-      kick,
-      snare,
-      hat,
-      filter,
-      reverb,
-      volume,
-    };
-    await Promise.all([Tone.loaded(), reverb.ready]);
+  /** Give a chair its new instrument, as soon as that can be played and if it is still wanted by then. */
+  private async seat(sound: Sound): Promise<void> {
+    const chair = chairOf(sound);
+    try {
+      if (!this.voices.has(sound)) await this.unpack(sound, this.rack!);
+    } catch {
+      return; // the one in the chair plays on
+    }
+    if (this.cast[chair] === sound) this.seats[chair] = this.voices.get(sound);
   }
 
   private begin(fromBeat: number): void {
@@ -254,16 +215,17 @@ export class AudioEngine implements PlaybackEngine {
     const bpm = transport.bpm.getValueAtTime(time);
     const secPerBeat = 60 / bpm;
     const horizon = beat + HORIZON_SEC / secPerBeat;
+    const everyone: MixState = { ...this.mix, out: [] }; // who sits out is silenced by the rack
 
     for (const e of selectDue(timeline.window(beat, horizon), beat, horizon, this.scheduled)) {
       this.scheduled.add(e.id);
-      const played = performed(e, this.mix);
-      if (played) this.trigger(played, time + Math.max(0, played.startBeat - beat) * secPerBeat, e.lengthBeats * secPerBeat);
+      const played = performed(e, everyone);
+      if (played) this.sound(played, time + Math.max(0, played.startBeat - beat) * secPerBeat, e.lengthBeats * secPerBeat);
     }
     // Notes that arrived just after their start still play for what remains.
     for (const e of selectLate(timeline.window(beat - LATE_LOOKBACK_BEATS, beat), beat, this.scheduled)) {
       this.scheduled.add(e.id);
-      this.trigger(e, time, (e.startBeat + e.lengthBeats - beat) * secPerBeat);
+      if (performed(e, everyone)) this.sound(e, time, (e.startBeat + e.lengthBeats - beat) * secPerBeat);
     }
 
     const streaming = timeline.completeThroughBar !== Infinity;
@@ -284,20 +246,7 @@ export class AudioEngine implements PlaybackEngine {
     }
   }
 
-  private trigger(e: NoteEvent, when: number, durationSec: number): void {
-    const v = this.voices!;
-    const velocity = Math.max(0.05, e.velocity);
-    try {
-      if (e.instrument === "drums") {
-        if (e.midi === DRUM_MIDI.kick) v.kick.triggerAttackRelease("C1", 0.3, when, velocity);
-        else if (e.midi === DRUM_MIDI.snare) v.snare.triggerAttackRelease(0.15, when, velocity);
-        else v.hat.triggerAttackRelease(250, 0.04, when, velocity);
-        return;
-      }
-      const freq = this.tone!.Frequency(e.midi, "midi").toFrequency();
-      v[e.instrument].triggerAttackRelease(freq, Math.max(0.05, durationSec), when, velocity);
-    } catch {
-      // A voice can reject a start time that is not strictly increasing; skip that hit.
-    }
+  private sound(e: NoteEvent, when: number, durationSec: number): void {
+    this.seats[e.instrument]?.play(e.midi, when, durationSec, Math.max(0.05, e.velocity));
   }
 }

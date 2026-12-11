@@ -9,6 +9,7 @@
  * prints some of what the model wrote. SONGS, SECTIONS and SECTION_BARS change
  * how much is written; at 2 bars a section, 8 sections make an 18-bar song.
  */
+import { castFrom, playersOf } from "../src/band/sounds";
 import { formatBars } from "../src/lang/format";
 import { songMemory } from "../src/lang/memory";
 import { parseProgram, streamBar } from "../src/lang/parse";
@@ -81,13 +82,13 @@ async function main() {
     const opening = await write(apiKey, model, { mode: "new", prompt });
     totals.push(opening.total);
     spent += opening.cost;
-    const { header, knobs } = opening.program;
+    const { header, knobs, players } = opening.program;
     if (!header) {
       console.log(`\n## ${prompt}: no song header\n${opening.text}`);
       continue;
     }
     const barSec = 240 / header.bpm;
-    console.log(`\n## ${prompt}: ${header.title}, ${header.key} ${header.scale}, ${header.bpm} BPM, ${knobs.length} knobs`);
+    console.log(`\n## ${prompt}: ${header.title}, ${header.key} ${header.scale}, ${header.bpm} BPM, ${knobs.length} knobs, band: ${players.join(", ") || "none named"}`);
     console.log(`1..2: ${describe(opening, 1, OPENING_BARS, barSec)}`);
     if (process.env.SHOW) console.log(opening.text);
     const bars = formatBars(opening.program, 1, OPENING_BARS);
@@ -101,6 +102,7 @@ async function main() {
         direction: i >= SECTIONS / 2 ? "now make it hopeful" : undefined,
         knobs: knobs.map((k) => ({ label: k.label, value: k.kind === "toggle" ? k.value * 100 : k.value })),
         context: songMemory(header, bars, from, to),
+        band: playersOf(castFrom(players)).map((sound) => ({ sound })),
         fromBar: from,
         toBar: to,
       });

@@ -1,10 +1,25 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Renderer } from "@openuidev/react-lang";
 import { beforeEach, describe, expect, it } from "vitest";
+import { useBandStore } from "@/band/bandStore";
+import { castFrom } from "@/band/sounds";
 import { useKnobStore } from "@/levers/knobStore";
 import { promptExample } from "./fixtures/sad";
 import { library } from "./library";
 import { parseProgram } from "./parse";
+
+describe("the band under the title", () => {
+  it("names who plays, and follows a swap", () => {
+    useBandStore.getState().setCast(castFrom(["violin", "harp"]));
+    const source = 'root = Song("t", 90, "C", "major", 2, [Player("violin"), Player("harp"), Knob("hope", "tempo:+", 50)], [])\n';
+    render(<Renderer library={library} response={source} isStreaming={false} />);
+    expect(screen.getByRole("list", { name: "The band" })).toHaveTextContent("violin");
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    act(() => useBandStore.getState().setSound("music box"));
+    expect(screen.getByRole("list", { name: "The band" })).toHaveTextContent("music box");
+    expect(screen.queryByText("violin")).toBeNull();
+  });
+});
 
 describe("live controls", () => {
   beforeEach(() => {

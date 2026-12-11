@@ -1,20 +1,19 @@
 import { Midi } from "@tonejs/midi";
+import { DEFAULT_CAST, gmProgram, type Cast } from "@/band/sounds";
 import { performed } from "@/levers/levers";
-import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
+import { INSTRUMENTS, MAX_VOLUME, type Instrument, type MixState, type NoteEvent, type SongHeader } from "@/music/types";
 
-const TRACKS: { instrument: Instrument; name: string; channel: number }[] = [
-  { instrument: "piano", name: "Piano", channel: 0 },
-  { instrument: "guitar", name: "Guitar", channel: 1 },
-  { instrument: "bass", name: "Bass", channel: 2 },
-  { instrument: "drums", name: "Drums", channel: 9 }, // GM percussion: channel 10
-];
+/** Drums are on channel 10, counted from 1: General MIDI's percussion. */
+const CHANNELS: Record<Instrument, number> = { piano: 0, guitar: 1, bass: 2, drums: 9 };
+/** MIDI's "channel volume" control. Its steps sound as ours do: half is about half as loud. */
+const CHANNEL_VOLUME = 7;
 
 /**
- * One .mid file with a track per instrument, matching what you hear: tempo,
- * loudness, density and swing are as the desk has them; reverb and brightness
- * have no MIDI equivalent.
+ * One .mid file with a track per player, matching what you hear: tempo, loudness,
+ * density and swing are as the desk has them, and each track says which instrument
+ * plays it and how loud. Reverb and brightness have no MIDI equivalent.
  */
-export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixState): Uint8Array {
+export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixState, cast: Cast = DEFAULT_CAST): Uint8Array {
   const midi = new Midi();
   const ppq = midi.header.ppq;
   midi.header.name = header.title;
@@ -25,12 +24,16 @@ export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixStat
 
   const gain = 10 ** (mix.gainDb / 20);
   const playable = events.filter((e) => !e.filler).flatMap((e) => performed(e, mix) ?? []);
-  for (const { instrument, name, channel } of TRACKS) {
+  const balanced = INSTRUMENTS.some((chair) => mix.volumes[chair] !== 1);
+  for (const instrument of INSTRUMENTS) {
     const notes = playable.filter((e) => e.instrument === instrument).sort((a, b) => a.startBeat - b.startBeat);
     if (!notes.length) continue;
     const track = midi.addTrack();
-    track.name = name;
-    track.channel = channel;
+    const sound = cast[instrument];
+    track.name = sound[0].toUpperCase() + sound.slice(1);
+    track.channel = CHANNELS[instrument];
+    track.instrument.number = gmProgram(sound);
+    if (balanced) track.addCC({ number: CHANNEL_VOLUME, value: mix.volumes[instrument] / MAX_VOLUME, ticks: 0 });
     // A note-off ends every note of its pitch, so a note has to be over before the next one like it.
     const nextStart = new Map<number, number>();
     for (const e of notes.toReversed()) {

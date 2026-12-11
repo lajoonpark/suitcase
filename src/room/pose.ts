@@ -1,5 +1,5 @@
 import { DRUM_MIDI } from "@/music/expand";
-import type { Instrument, NoteEvent } from "@/music/types";
+import type { Instrument, NoteEvent, Volumes } from "@/music/types";
 
 /** How much each part of the band is moving right now, 0 (at rest) to 1. */
 export interface BandPose {
@@ -46,6 +46,13 @@ export function bandPose(events: NoteEvent[], nowBeat: number, secPerBeat: numbe
   return pose;
 }
 
-export function meterLevels(pose: BandPose): Record<Instrument, number> {
-  return { piano: pose.piano, guitar: pose.guitar, bass: pose.bass, drums: Math.max(pose.kick, pose.snare, pose.hat) };
+/** How loud each player is right now, 0 to 1, with their volume where the listener put it. */
+export function meterLevels(pose: BandPose, volumes: Volumes): Record<Instrument, number> {
+  const at = (chair: Instrument, level: number) => Math.min(1, level * volumes[chair]);
+  return {
+    piano: at("piano", pose.piano),
+    guitar: at("guitar", pose.guitar),
+    bass: at("bass", pose.bass),
+    drums: at("drums", Math.max(pose.kick, pose.snare, pose.hat)),
+  };
 }

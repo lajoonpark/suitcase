@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamCompletion, UpstreamError } from "./openrouter";
+import { DEFAULT_MODEL, streamCompletion, UpstreamError } from "./openrouter";
 
 function sseResponse(lines: string[], status = 200): Response {
   const body = lines.map((l) => `data: ${l}\n\n`).join("");
@@ -50,6 +50,13 @@ describe("streamCompletion", () => {
     vi.stubGlobal("fetch", fetchMock);
     await readAll(await streamCompletion({ apiKey: "k", model: "m", messages }));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).reasoning).toEqual({ effort: "none" });
+  });
+
+  it("has a model that can't stop thinking think as little as it can: it refuses to be asked for none", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => sseResponse(["[DONE]"]));
+    vi.stubGlobal("fetch", fetchMock);
+    await readAll(await streamCompletion({ apiKey: "k", model: DEFAULT_MODEL, messages }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ model: "meta/muse-ember-1.1:free", reasoning: { effort: "minimal" } });
   });
 
   it("stays away from the host that cuts answers off at a repeating drum pattern", async () => {

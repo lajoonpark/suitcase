@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
+import { useBandStore } from "@/band/bandStore";
 import { useKnobStore } from "@/levers/knobStore";
 import { parkedFaders } from "@/levers/levers";
 import { deskMix, useTrimStore } from "@/levers/trimStore";
@@ -12,6 +13,7 @@ import { Meters } from "@/desk/Meters";
 import { Reels } from "@/desk/Reels";
 import { Timeline } from "@/music/timeline";
 import type { SongHeader } from "@/music/types";
+import { Players } from "@/room/Players";
 import { Room } from "@/room/Room";
 import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
@@ -25,7 +27,7 @@ import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
 
-function statusText(session: SongSession, ended: boolean): string {
+function statusText(session: SongSession, ended: boolean, replaying: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
   if (session.state === "error") return session.error?.message ?? "Something went wrong.";
   if (session.notice) {
@@ -36,7 +38,7 @@ function statusText(session: SongSession, ended: boolean): string {
   }
   if (session.state !== "playing") return "";
   if (ended) return session.live ? "The band is picking it up again…" : "That's the song. Play it again, or keep going.";
-  if (session.ending) return "Bringing it home…";
+  if (session.ending) return replaying ? "Playing it again" : "Bringing it home…";
   return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
 }
 
@@ -44,6 +46,8 @@ export function SuitcaseApp() {
   const [prompt, setPrompt] = useState("");
   /** The song that has played to its end. A new or longer song has a new header, so it clears itself. */
   const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
+  /** The song that was put on again. Clears itself the same way. */
+  const [replayedSong, setReplayedSong] = useState<SongHeader | null>(null);
   const [dismissed, setDismissed] = useState<SessionError | null>(null);
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const { timeline, engine, session } = useMemo(() => {
@@ -54,10 +58,16 @@ export function SuitcaseApp() {
   }, []);
   useSyncExternalStore(session.subscribe, session.getVersion, () => 0);
 
+  const cast = useBandStore((s) => s.cast);
+
   useEffect(() => {
     void engine.preload();
     engine.setOnEnded(() => setEndedSong(session.header));
     const unsubscribeFaders = useTrimStore.subscribe(() => engine.setMix(deskMix()));
+    const unsubscribeBand = useBandStore.subscribe((s, prev) => {
+      if (s.cast !== prev.cast) engine.setCast(s.cast);
+      if (s.out !== prev.out || s.volumes !== prev.volumes) engine.setMix(deskMix());
+    });
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(deskMix());
       if (s.grabbedAt !== prev.grabbedAt) session.knobGrabbed();
@@ -66,6 +76,7 @@ export function SuitcaseApp() {
     return () => {
       unsubscribe();
       unsubscribeFaders();
+      unsubscribeBand();
       engine.setOnEnded(null);
       session.dispose();
       engine.stop();
@@ -94,6 +105,7 @@ export function SuitcaseApp() {
   const playAgain = () => {
     if (!session.header) return;
     setEndedSong(null);
+    setReplayedSong(session.header);
     void engine.start();
     engine.play(timeline, session.header);
   };
@@ -123,7 +135,7 @@ export function SuitcaseApp() {
 
   const midiFile = () => {
     if (!session.header) return null;
-    return { bytes: exportMidi(timeline.all(), session.header, deskMix()), name: midiFileName(session.header.title) };
+    return { bytes: exportMidi(timeline.all(), session.header, deskMix(), cast), name: midiFileName(session.header.title) };
   };
 
   const ended = endedSong !== null && endedSong === session.header;
@@ -131,7 +143,7 @@ export function SuitcaseApp() {
   const hasTake = session.state === "playing";
   const onAir = hasTake && session.live && !session.ending && !ended;
   const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
-  const status = statusText(session, ended);
+  const status = statusText(session, ended, replayedSong !== null && replayedSong === session.header);
 
   return (
     <div className={styles.app}>
@@ -145,7 +157,7 @@ export function SuitcaseApp() {
       </header>
 
       <main className={styles.glass} aria-label="The band, through the studio glass">
-        <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} />
+        <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} cast={cast} />
         <div className={styles.notes}>
           <Stage
             timeline={timeline}
@@ -154,6 +166,7 @@ export function SuitcaseApp() {
             getMix={() => engine.currentMix()}
           />
         </div>
+        {session.header && <Players onNote={() => session.bandChanged()} />}
         {!hasSong && (
           <div className={styles.emptyState}>
             <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
