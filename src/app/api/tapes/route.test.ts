@@ -9,11 +9,11 @@ vi.mock("@upstash/redis", () => ({ Redis: { fromEnv: () => redis.current } }));
 import { findTape, tapeStore } from "@/server/tapes";
 import { POST } from "./route";
 
-const send = (body: unknown) =>
+const send = (body: unknown, headers: Record<string, string> = {}) =>
   POST(
     new Request("http://localhost/api/tapes", {
       method: "POST",
-      headers: { "x-forwarded-for": "9.9.9.9" },
+      headers: { "x-forwarded-for": "9.9.9.9", ...headers },
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
@@ -69,6 +69,12 @@ describe("POST /api/tapes", () => {
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ code: "quota", message: "That's all the links for today." });
     expect(kept()).toHaveLength(30);
+  });
+
+  it("keeps nothing for other websites", async () => {
+    const res = await send(tape(), { "sec-fetch-site": "cross-site", origin: "https://evil.example" });
+    expect(res.status).toBe(403);
+    expect(fake.store.size).toBe(0);
   });
 
   const unavailable = { code: "unavailable", message: "Links aren't working right now. Save the audio instead." };

@@ -29,6 +29,12 @@ describe("checkAndConsume", () => {
     expect(redis.store).toEqual(snapshot);
   });
 
+  it("holds against a burst of requests, and the refused ones don't count", async () => {
+    const burst = await Promise.all(Array.from({ length: 200 }, (_, i) => checkAndConsume(redis, keys(`c${i}`), "request", today)));
+    expect(burst.filter((a) => a.ok)).toHaveLength(50);
+    expect([...redis.store.values()].reduce<number>((sum, n) => sum + Number(n), 0)).toBe(100); // each of the 50 once by cookie, once by IP
+  });
+
   it("reports what is left", async () => {
     expect(await checkAndConsume(redis, keys("a"), "request", today)).toEqual({ ok: true, remaining: 49 });
   });

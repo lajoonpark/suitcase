@@ -14,6 +14,7 @@ export interface QuotaRedis {
   get<T = unknown>(key: string): Promise<T | null>;
   set(key: string, value: unknown, opts: { ex: number }): Promise<unknown>;
   incr(key: string): Promise<number>;
+  decr(key: string): Promise<number>;
   incrbyfloat(key: string, by: number): Promise<number | string>;
   expire(key: string, seconds: number): Promise<unknown>;
 }
@@ -48,7 +49,8 @@ const quotaKey = (today: string, id: string, kind: QuotaKind) => `quota:${today}
 
 /**
  * Count one free request against both the cookie and the IP. Denied (without
- * counting) when either is already at the day's limit.
+ * counting) when either is already at the day's limit. Requests sent all at once
+ * all see room before any of them is counted, so the count itself has the last word.
  */
 export async function checkAndConsume(
   redis: QuotaRedis,
@@ -68,7 +70,11 @@ export async function checkAndConsume(
       return n;
     }),
   );
-  return { ok: true, remaining: Math.max(0, limit - Math.max(...next)) };
+  if (next.some((n) => n > limit)) {
+    await Promise.all(ids.map((id) => redis.decr(quotaKey(today, id, kind))));
+    return { ok: false, remaining: 0 };
+  }
+  return { ok: true, remaining: limit - Math.max(...next) };
 }
 
 export function dailyCapUsd(): number {
