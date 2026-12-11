@@ -1,5 +1,8 @@
 import { isBlack } from "@/view/geometry";
+import { useCurios } from "../curios";
+import styles from "../room.module.css";
 import { Baked } from "./Baked";
+import { StudioCat } from "./Cat";
 import { Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
 
@@ -41,14 +44,20 @@ function Key({ midi, black, x, w }: (typeof KEYS)[number]) {
   );
 }
 
-/** The studio cat. It sleeps on the piano, or wherever there is room when the piano is out. */
-export function SleepingCat({ x, y }: { x: number; y: number }) {
+/** Steam off the mug, for a while after it is touched. Every third time, it curls into a heart. */
+function Steam() {
+  const puffs = useCurios((s) => s.steam);
+  if (!puffs) return null;
+  const heart = puffs % 3 === 0;
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <Ink d="M318 54C308 30 330 14 362 16C398 16 412 36 406 54Z" fill="#4a3a34" w={4} />
-      <Ink d="M322 54C306 54 298 42 304 30L303 16L314 24Q320 21 327 24L337 16L337 32C342 44 336 54 322 54Z" fill="#4a3a34" w={4} off={[0, 0]} />
-      <path d="M310 37Q313 40 316 37M324 37Q327 40 330 37" fill="none" stroke={PAPER} strokeWidth={2.5} strokeLinecap="round" />
-      <path d="M404 50C424 54 428 70 418 84" fill="none" stroke={INK} strokeWidth={10} strokeLinecap="round" />
+    <g key={puffs} fill="none" stroke={PAPER} strokeWidth={3.2} strokeLinecap="round" opacity={0.85}>
+      {heart ? (
+        <path className={styles.steam} d="M91 8C85 0 76 4 80 12C83 18 91 22 91 22C91 22 99 18 102 12C106 4 97 0 91 8Z" />
+      ) : (
+        [84, 91, 98].map((x, i) => (
+          <path key={x} className={styles.steam} style={{ animationDelay: `${i * 160}ms` }} d={`M${x} 26C${x - 6} 18 ${x + 6} 12 ${x} 4S${x + 6} -8 ${x} -14`} />
+        ))
+      )}
     </g>
   );
 }
@@ -79,11 +88,14 @@ export function Piano() {
           <Ink d={rect(22, 244, 24, 154, 4)} fill="#e0a23a" w={4} />
           <Ink d={rect(434, 244, 24, 154, 4)} fill="#e0a23a" w={4} />
           <Ink d={rect(16, 206, 448, 44, 5)} fill="#8a5a1e" w={5} off={[0, 0]} />
-          <SleepingCat x={0} y={0} />
           {/* a mug */}
           <Ink d={rect(78, 30, 26, 24, 4)} fill="#4f8d84" w={4} off={[2, 1]} />
           <path d="M104 36Q116 38 104 48" fill="none" stroke={INK} strokeWidth={4} />
         </Baked>
+      </Layer>
+      <Layer view={VIEW}>
+        <StudioCat x={0} y={0} id="rough-cat-piano" />
+        <Steam />
       </Layer>
       <Layer view={VIEW} part="piano-keys">
         {KEYS.filter((k) => !k.black).map((k) => (

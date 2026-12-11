@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 import { useBandStore } from "@/band/bandStore";
+import { useCurios } from "@/room/curios";
 import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
@@ -10,7 +11,16 @@ import { tapeFacts, tapeTitle, type SharedTape } from "@/tape/tape";
 import { openDialogs, openPopovers, tape } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null, rendered: null as Cast | null }));
+const engine = vi.hoisted(() => ({
+  ended: null as null | (() => void),
+  playing: false,
+  beat: 0,
+  mix: null as MixState | null,
+  cast: null as Cast | null,
+  rendered: null as Cast | null,
+  effects: [] as string[],
+  storm: false,
+}));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error | Promise<string>)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
@@ -24,6 +34,12 @@ vi.mock("@/audio/engine", () => ({
       engine.cast = cast;
     };
     setBars = () => {};
+    effect = (effect: string) => {
+      engine.effects.push(effect);
+    };
+    setStorm = (on: boolean) => {
+      engine.storm = on;
+    };
     render = async (_events: unknown, _header: unknown, _mix: unknown, cast: Cast) => {
       engine.rendered = cast;
       return new Uint8Array(44);
@@ -77,6 +93,9 @@ describe("SuitcaseApp", () => {
   beforeEach(() => {
     engine.playing = false;
     engine.beat = 0;
+    engine.effects = [];
+    engine.storm = false;
+    useCurios.setState({ cat: "asleep", rainAsks: 0, storm: false, bolts: 0 });
     replies.next = [];
     replies.asked = [];
     localStorage.clear();
@@ -155,6 +174,38 @@ describe("SuitcaseApp", () => {
     engine.beat = 7;
     await act(() => new Promise((r) => setTimeout(r, 150)));
     expect(replies.asked.at(-1)).toMatchObject({ mode: "next", direction: "now make it hopeful" });
+  });
+
+  it("lets the cat answer a meow, without asking the band", async () => {
+    await playSong();
+    type("meow!");
+    await press("Tell the band");
+    expect(replies.asked.filter((r) => r.mode !== "new")).toHaveLength(0);
+    expect(useCurios.getState().cat).toBe("meow");
+    expect(engine.effects).toContain("meow");
+    expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
+  it("brings the rain inside the studio when asked for it five times, until the song ends", async () => {
+    await playSong();
+    for (let i = 0; i < 5; i++) {
+      replies.next.push(bars(2));
+      type("make it rain");
+      await press("Tell the band");
+    }
+    expect(useCurios.getState().storm).toBe(true);
+    expect(engine.storm).toBe(true);
+    await songEnds();
+    expect(useCurios.getState().storm).toBe(false);
+    expect(engine.storm).toBe(false);
+  });
+
+  it("wakes the cat when it is touched, and it hisses", async () => {
+    await playSong();
+    fireEvent.click(document.querySelector('[data-spot="cat"]')!);
+    expect(useCurios.getState().cat).toBe("hiss");
+    expect(engine.effects).toContain("hiss");
+    expect(document.querySelector('[data-cat="hiss"]')).not.toBeNull();
   });
 
   it("prints what the AI writes as it wrote it, with the bars it is for", async () => {

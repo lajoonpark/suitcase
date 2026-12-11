@@ -9,6 +9,7 @@ import { renderPlan, renderSong } from "./render";
 import { loadSamples, needsSamples, type SampleSet, type ToneModule } from "./samples";
 import { barToHold, selectDue, selectLate } from "./schedule";
 import { createTextures, type Textures } from "./textures";
+import { playEffect, type Effect } from "./effects";
 import { createRack, createVoice, type Rack, type Voice } from "./voices";
 import { encodeWav } from "./wav";
 
@@ -18,6 +19,8 @@ const TICK_SEC = 0.1;
 const HORIZON_SEC = 0.25;
 /** How far back to look for late notes that are still sounding. */
 const LATE_LOOKBACK_BEATS = 16;
+/** How hard it rains while there is a storm in the studio. */
+const STORM_RAIN = 1;
 
 /**
  * Tone.js playback. Everything is scheduled from the shared Timeline against
@@ -52,6 +55,8 @@ export class AudioEngine implements PlaybackEngine {
   /** Where the clock stands while nothing plays: before the song, or past its end. */
   private restBeat = -LEAD_IN_BEATS;
   private endedListener: (() => void) | null = null;
+  /** The rain has come inside: it pours, whatever the knobs say. */
+  private storm = false;
 
   /** Load Tone and the samples. Safe to call before any user gesture. */
   preload(): Promise<void> {
@@ -138,12 +143,26 @@ export class AudioEngine implements PlaybackEngine {
     this.mix = m;
     if (!this.tone || !this.rack) return;
     this.rack.setMix(m, 0.15);
-    if (this.playing) this.textures?.set({ rain: m.rain, crackle: m.crackle }, 0.15);
+    if (this.playing) this.textures?.set({ rain: this.storm ? Math.max(m.rain, STORM_RAIN) : m.rain, crackle: m.crackle }, this.storm ? 2 : 0.15);
     // Only when it changes: Tone can't ramp from a tempo to itself, and drops clock ticks trying.
     const tempo = this.header ? this.header.bpm * m.tempoScale : this.tempo;
     if (Math.abs(tempo - this.tempo) < 0.01) return;
     this.tempo = tempo;
     this.tone.getTransport().bpm.rampTo(tempo, 0.3);
+  }
+
+  /** A storm in the studio: the rain pours while it lasts. */
+  setStorm(on: boolean): void {
+    if (on === this.storm) return;
+    this.storm = on;
+    this.setMix(this.mix);
+  }
+
+  /** A sound from the room rather than the band. Call from a click handler, like start(). */
+  effect(effect: Effect, delaySec = 0): void {
+    this.start()
+      .then(() => playEffect(this.tone!.getContext().rawContext as BaseAudioContext, effect, delaySec))
+      .catch(() => undefined);
   }
 
   nowBeat(): number {

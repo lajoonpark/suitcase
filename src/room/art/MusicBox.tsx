@@ -1,7 +1,8 @@
 import { Baked } from "./Baked";
 import { ellipse, Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
-import { PIANO_HIGH, PIANO_LOW, SleepingCat } from "./Piano";
+import { StudioCat } from "./Cat";
+import { PIANO_HIGH, PIANO_LOW } from "./Piano";
 
 const VIEW = "0 0 480 410";
 const TEETH = Array.from({ length: PIANO_HIGH - PIANO_LOW + 1 }, (_, i) => ({ midi: PIANO_LOW + i, x: 109 + i * 10.6, length: 38 - i * 0.7 }));
@@ -12,10 +13,9 @@ export function MusicBox() {
     <>
       <Layer view={VIEW}>
         <Baked id="rough-music-box">
-          {/* the table, with the cat underneath */}
+          {/* the table, with the cat underneath (see StudioCat below) */}
           <path d="M84 318L70 402M396 318L410 402" stroke={INK} strokeWidth={13} strokeLinecap="round" />
           <path d="M84 318L70 402M396 318L410 402" stroke="#8a5a33" strokeWidth={6} strokeLinecap="round" />
-          <SleepingCat x={-118} y={314} />
           <Ink d={rect(40, 302, 400, 18, 5)} fill="#8a5a33" w={5} />
           <Ink d="M120 320H360L346 344L326 322L302 350L276 322L240 354L204 322L178 350L154 322L134 344Z" fill="#b8472f" w={4} off={[2, 2]} />
           {/* the lid, lined with star paper */}
@@ -58,6 +58,9 @@ export function MusicBox() {
           <Ink d={ellipse(240, 277, 12)} fill={PAPER} w={3.5} off={[0, 0]} />
           <path d="M240 274V284" stroke={INK} strokeWidth={4} strokeLinecap="round" />
         </Baked>
+      </Layer>
+      <Layer view={VIEW}>
+        <StudioCat x={-118} y={314} id="rough-cat-music-box" />
       </Layer>
     </>
   );

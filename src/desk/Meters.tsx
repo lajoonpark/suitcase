@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { CHAIR_NAMES } from "@/band/sounds";
 import type { Timeline } from "@/music/timeline";
 import type { Instrument } from "@/music/types";
+import { useCurios } from "@/room/curios";
 import { meterLevels } from "@/room/pose";
 import { useBandFrame, type BandClock } from "@/room/useBandFrame";
 import styles from "./desk.module.css";
@@ -14,14 +15,28 @@ const SWEEP_DEG = 92;
 /** How much of the gap a needle closes per frame: quick up, lazy down. */
 const RISE = 0.4;
 const FALL = 0.09;
+/** When the fuse goes, the needles slam past the top and shake there for a moment, then the power is gone. */
+const PINNED_MS = 900;
+const DEAD_MS = 1700;
 
 /** One needle per player, in the same order as the room. */
 export function Meters({ timeline, clock }: { timeline: Timeline; clock: BandClock }) {
   const root = useRef<HTMLUListElement>(null);
   const shown = useRef<Record<Instrument, number>>({ bass: 0, guitar: 0, piano: 0, drums: 0 });
+  const fuse = useCurios((s) => s.fuse);
+  const blewAt = useRef(-Infinity);
+  useEffect(() => {
+    if (fuse) blewAt.current = performance.now();
+  }, [fuse]);
 
   useBandFrame(timeline, clock, ({ pose, mix }) => {
-    const levels = meterLevels(pose, mix.volumes);
+    const since = performance.now() - blewAt.current;
+    const levels =
+      since < PINNED_MS
+        ? { bass: 1.04 + Math.random() * 0.04, guitar: 1.05 + Math.random() * 0.04, piano: 1.03 + Math.random() * 0.04, drums: 1.06 + Math.random() * 0.04 }
+        : since < DEAD_MS
+          ? { bass: 0, guitar: 0, piano: 0, drums: 0 }
+          : meterLevels(pose, mix.volumes);
     root.current?.querySelectorAll<SVGGElement>("[data-needle]").forEach((needle) => {
       const name = needle.dataset.needle as Instrument;
       const gap = levels[name] - shown.current[name];
