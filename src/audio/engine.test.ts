@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NEUTRAL_MIX } from "@/levers/levers";
 import { Timeline } from "@/music/timeline";
 import { AudioEngine } from "./engine";
 
@@ -10,7 +11,7 @@ const tone = vi.hoisted(() => {
     PPQ: 192,
     seconds: 0,
     ticks: 0,
-    bpm: { value: 120, rampTo() {}, getValueAtTime: () => 120 },
+    bpm: { value: 120, rampTo: vi.fn(), getValueAtTime: () => 120 },
     scheduleRepeat: () => 1,
     clear() {},
     cancel() {},
@@ -71,5 +72,25 @@ describe("AudioEngine.nowBeat", () => {
     expect(engine.nowBeat()).toBe(-4);
     tone.clock.time = 21.13;
     expect(engine.nowBeat()).toBeCloseTo(-2);
+  });
+});
+
+describe("AudioEngine tempo", () => {
+  it("never ramps from a tempo to itself: Tone divides by the change, and its clock drops ticks", async () => {
+    const { rampTo } = tone.transport.bpm;
+    rampTo.mockClear();
+    const engine = new AudioEngine();
+    await engine.preload();
+    engine.play(new Timeline(), header);
+    await engine.preload();
+    engine.setMix({ ...NEUTRAL_MIX, filterHz: 900 });
+    expect(rampTo).not.toHaveBeenCalled();
+    engine.setMix({ ...NEUTRAL_MIX, tempoScale: 1.2 });
+    expect(rampTo).toHaveBeenCalledTimes(1);
+    expect(rampTo).toHaveBeenCalledWith(144, 0.3);
+    engine.setMix({ ...NEUTRAL_MIX, tempoScale: 1.2, gainDb: 3 });
+    expect(rampTo).toHaveBeenCalledTimes(1);
+    engine.setMix(NEUTRAL_MIX);
+    expect(rampTo).toHaveBeenLastCalledWith(120, 0.3);
   });
 });

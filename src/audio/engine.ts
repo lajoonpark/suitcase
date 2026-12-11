@@ -67,6 +67,8 @@ export class AudioEngine implements PlaybackEngine {
   private scheduled = new Set<string>();
   private repeatId: number | null = null;
   private playToken = 0;
+  /** The tempo the transport is at, or on its way to. */
+  private tempo = 0;
   private playing = false;
   /** The song beat at the transport's zero: songs start before beat 0, and the transport can't. */
   private origin = -LEAD_IN_BEATS;
@@ -136,7 +138,11 @@ export class AudioEngine implements PlaybackEngine {
     v.filter.frequency.rampTo(m.filterHz, 0.15);
     v.reverb.wet.rampTo(m.reverbWet, 0.15);
     v.volume.volume.rampTo(m.gainDb, 0.15);
-    if (this.header) this.tone.getTransport().bpm.rampTo(this.header.bpm * m.tempoScale, 0.3);
+    // Only when it changes: Tone can't ramp from a tempo to itself, and drops clock ticks trying.
+    const tempo = this.header ? this.header.bpm * m.tempoScale : this.tempo;
+    if (Math.abs(tempo - this.tempo) < 0.01) return;
+    this.tempo = tempo;
+    this.tone.getTransport().bpm.rampTo(tempo, 0.3);
   }
 
   nowBeat(): number {
@@ -217,7 +223,8 @@ export class AudioEngine implements PlaybackEngine {
     transport.stop();
     transport.cancel();
     this.scheduled.clear();
-    transport.bpm.value = this.header!.bpm * this.mix.tempoScale;
+    this.tempo = this.header!.bpm * this.mix.tempoScale;
+    transport.bpm.value = this.tempo;
     this.origin = fromBeat;
     transport.ticks = 0;
     this.repeatId = transport.scheduleRepeat((time) => this.tick(time), TICK_SEC, transport.seconds);
