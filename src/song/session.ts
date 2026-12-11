@@ -4,7 +4,7 @@ import { formatBars } from "@/lang/format";
 import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
 import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
-import { useKnobStore } from "@/levers/knobStore";
+import { MAX_CONTROLS, MAX_NEW_CONTROLS, useKnobStore } from "@/levers/knobStore";
 import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
@@ -173,12 +173,18 @@ export class SongSession {
   writing: Writing | null = null;
   /** The last thing the listener told the band mid-song. */
   direction: string | undefined;
+  /** Labels of the controls the latest direction brought. */
+  newControls: string[] = [];
 
   private composeAbort: AbortController | null = null;
   private section: Section | null = null;
   private pump: ReturnType<typeof setInterval> | null = null;
   private knobTimer: ReturnType<typeof setTimeout> | null = null;
   private steerNext = false;
+  /** Numbered directions: a section is fresh only while the latest number has not been answered or adopted. */
+  private directionSeq = 0;
+  private answeredDirection = 0;
+  private adoptedDirection = 0;
   private tries = 0;
   private retryAt = 0;
   private writingSec = FIRST_GUESS_SEC;
@@ -232,6 +238,10 @@ export class SongSession {
       useBandStore.getState().reset();
       this.prompt = prompt;
       this.direction = undefined;
+      this.newControls = [];
+      this.directionSeq = 0;
+      this.answeredDirection = 0;
+      this.adoptedDirection = 0;
       this.source = "";
       this.header = null;
       this.retryPrompt = null;
@@ -251,7 +261,8 @@ export class SongSession {
           cast = program.players.length;
           useBandStore.getState().setCast(castFrom(program.players));
         }
-        if (program.knobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(program.knobs);
+        const openingKnobs = program.knobs.slice(0, MAX_CONTROLS);
+        if (openingKnobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(openingKnobs);
         knobsFinal = partsStarted || done;
         if (knobsFinal) this.settled = wishes();
       }
@@ -349,6 +360,10 @@ export class SongSession {
     this.retryPrompt = null;
     this.prompt = tape.prompt;
     this.direction = tape.direction;
+    this.newControls = [];
+    this.directionSeq = 0;
+    this.answeredDirection = 0;
+    this.adoptedDirection = 0;
     this.header = song.header;
     // Only the desk: OpenUI has no need of thousands of notes that draw nothing.
     this.source = songProgram(song.header, song.cast, song.knobs, []);
@@ -377,8 +392,16 @@ export class SongSession {
     const events = this.notes();
     if (!header || !events.length) return null;
     const { cast, out, notes, volumes } = useBandStore.getState();
-    const program = songProgram(header, cast, useKnobStore.getState().knobs, events);
-    return { v: 1, prompt, ...(direction && { direction }), program, desk: { trims: useTrimStore.getState().trims, out, notes, volumes } };
+    const knobs = useKnobStore.getState().knobs;
+    const added = knobs.filter((k) => k.added).map((k) => k.label);
+    const program = songProgram(header, cast, knobs, events);
+    return {
+      v: 1,
+      prompt,
+      ...(direction && { direction }),
+      program,
+      desk: { trims: useTrimStore.getState().trims, out, notes, volumes, ...(added.length && { added }) },
+    };
   }
 
   /** Play the song that is on from the top. */
@@ -390,6 +413,8 @@ export class SongSession {
   steer(direction: string): void {
     if (!this.canSteer()) return;
     this.direction = direction;
+    this.directionSeq++;
+    this.newControls = [];
     this.notice = undefined;
     this.writeAgain();
     this.changed();
@@ -546,6 +571,8 @@ export class SongSession {
     const section: Section = { mode, fromBar, toBar, controller: new AbortController(), landed: false };
     this.section = section;
     const { signal } = section.controller;
+    const turn = this.directionSeq;
+    const fresh = mode === "next" && turn > this.answeredDirection && turn > this.adoptedDirection;
     const askedAt = performance.now();
     const fromBeat = (fromBar - 1) * BEATS_PER_BAR;
     // Bars that already hold something are swapped one by one, so the music never has a hole.
@@ -557,22 +584,54 @@ export class SongSession {
     let covered = 0;
     let text = "";
     let program: ParsedProgram = parseProgram("", false);
+    let adoptedHere = false;
+    let seenPlayers = 0;
+    let seenKnobs = 0;
+    let adoptedKnobs = 0;
+    const brought: string[] = [];
+
+    const adopt = () => {
+      if (!fresh || (this.adoptedDirection >= turn && !adoptedHere)) return;
+      let changed = false;
+      if (program.players.length > seenPlayers) {
+        const band = useBandStore.getState();
+        for (const sound of program.players.slice(seenPlayers)) band.setSound(sound);
+        seenPlayers = program.players.length;
+        changed = true;
+      }
+      if (program.knobs.length > seenKnobs && adoptedKnobs < MAX_NEW_CONTROLS) {
+        const batch = program.knobs.slice(seenKnobs, seenKnobs + (MAX_NEW_CONTROLS - adoptedKnobs));
+        seenKnobs = program.knobs.length;
+        adoptedKnobs += batch.length;
+        const landed = useKnobStore.getState().addKnobs(batch);
+        for (const label of landed) if (!brought.includes(label)) brought.push(label);
+        if (brought.length && turn === this.directionSeq) this.newControls = [...brought];
+        changed = true;
+      }
+      if (!changed) return;
+      adoptedHere = true;
+      this.adoptedDirection = turn;
+      this.source = songProgram(this.header!, useBandStore.getState().cast, useKnobStore.getState().knobs, []);
+      this.settled = wishes();
+      this.changed();
+    };
 
     const absorb = (done: boolean) => {
       program = parseProgram(text, done);
-      const fresh = expandAll(program).filter((e) => {
+      adopt();
+      const freshNotes = expandAll(program).filter((e) => {
         const bar = barOf(e.startBeat);
         if (bar < fromBar || bar > toBar || seen.has(e.id)) return false;
         seen.add(e.id);
         return true;
       });
-      if (fresh.length) {
+      if (freshNotes.length) {
         section.landed = true;
-        arrived.push(...fresh);
+        arrived.push(...freshNotes);
         covered = lastBarCovered(arrived, fromBar, toBar);
         if (covered > this.header!.bars) this.setBars(covered);
-        if (rewrite) rewrite.add(fresh);
-        else timeline.add(fresh);
+        if (rewrite) rewrite.add(freshNotes);
+        else timeline.add(freshNotes);
       }
       const position = done ? covered + 1 : Math.min(streamBar(program), covered + 1);
       // Never backwards: bars being replaced are complete as they are.
@@ -586,6 +645,7 @@ export class SongSession {
         mode,
         prompt: this.prompt,
         direction: this.direction,
+        ...(fresh && { fresh: true }),
         context: songMemory(this.header!, this.written, fromBar, toBar),
         knobs: this.knobValues(),
         band: this.band(),
@@ -603,6 +663,7 @@ export class SongSession {
       }
       absorb(true);
       if (!covered) throw Object.assign(new Error("The band lost its place."), { status: 0, code: "empty" });
+      if (turn > this.answeredDirection) this.answeredDirection = turn;
       rewrite?.commit(covered);
       this.remember(program, fromBar, covered);
       this.tries = 0;

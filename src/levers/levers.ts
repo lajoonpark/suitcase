@@ -1,5 +1,8 @@
 import { DRUM_MIDI } from "@/music/expand";
-import { LEVERS, USUAL_VOLUMES, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent } from "@/music/types";
+import { LEVERS, TEXTURES, USUAL_VOLUMES, type KnobSpec, type Lever, type LeverPull, type MixState, type NoteEvent, type Texture } from "@/music/types";
+
+const isLever = (name: string): name is Lever => (LEVERS as readonly string[]).includes(name);
+const isTexture = (name: string): name is Texture => (TEXTURES as readonly string[]).includes(name);
 
 /** "tempo:-,space:+" -> [{lever:"tempo",dir:-1},{lever:"space",dir:1}]. Unknown levers and bad tokens are skipped. */
 export function parseLevers(s: string): LeverPull[] {
@@ -7,9 +10,9 @@ export function parseLevers(s: string): LeverPull[] {
   for (const token of s.split(",")) {
     const m = /^\s*([a-z]+)\s*:\s*([+-])\s*$/i.exec(token);
     if (!m) continue;
-    const lever = m[1].toLowerCase() as Lever;
-    if (!LEVERS.includes(lever)) continue;
-    pulls.push({ lever, dir: m[2] === "+" ? 1 : -1 });
+    const name = m[1].toLowerCase();
+    if (!isLever(name) && !isTexture(name)) continue;
+    pulls.push({ lever: name, dir: m[2] === "+" ? 1 : -1 });
   }
   return pulls;
 }
@@ -18,16 +21,32 @@ export function parseLevers(s: string): LeverPull[] {
 export const formatLevers = (pulls: LeverPull[]): string => pulls.map(({ lever, dir }) => `${lever}:${dir > 0 ? "+" : "-"}`).join(",");
 
 const clamp1 = (x: number) => Math.min(1, Math.max(-1, x)) + 0; // + 0 turns -0 into 0
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x)) + 0;
 
 /** How far the current controls push each lever in total, -1..1. */
 export function leverSums(knobs: KnobSpec[]): Record<Lever, number> {
   const sums: Record<Lever, number> = { tempo: 0, loudness: 0, brightness: 0, space: 0, swing: 0, density: 0 };
   for (const knob of knobs) {
     const offset = knob.kind === "knob" ? (knob.value - 50) / 50 : knob.value ? 1 : 0;
-    for (const { lever, dir } of knob.levers) sums[lever] += offset * dir;
+    for (const { lever, dir } of knob.levers) {
+      if (isLever(lever)) sums[lever] += offset * dir;
+    }
   }
   for (const lever of LEVERS) sums[lever] = clamp1(sums[lever]);
   return sums;
+}
+
+/** How loud each texture layer is (0..1), straight from the controls that pull it. */
+export function textureLevels(knobs: KnobSpec[]): Record<Texture, number> {
+  const levels: Record<Texture, number> = { rain: 0, crackle: 0 };
+  for (const knob of knobs) {
+    const amount = knob.kind === "knob" ? knob.value / 100 : knob.value ? 1 : 0;
+    for (const { lever, dir } of knob.levers) {
+      if (isTexture(lever)) levels[lever] += amount * dir;
+    }
+  }
+  for (const texture of TEXTURES) levels[texture] = clamp01(levels[texture]);
+  return levels;
 }
 
 /** The listener's own fader adjustments, added to what the knobs do. */
@@ -67,6 +86,7 @@ export function trimFor(lever: Lever, position: number, knobs: KnobSpec[]): numb
 /** Turn the current controls into mix settings the audio engine understands, without the AI. */
 export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixState {
   const sums = leverSums(knobs);
+  const textures = textureLevels(knobs);
   const at = (lever: Lever) => setting(lever, sums[lever], trims[lever]);
   const [t, l, b, s] = [at("tempo"), at("loudness"), at("brightness"), at("space")];
   return {
@@ -78,6 +98,8 @@ export function applyLevers(knobs: KnobSpec[], trims: Trims = NO_TRIMS): MixStat
     density: 1 + 0.5 * at("density"),
     out: [],
     volumes: USUAL_VOLUMES,
+    rain: textures.rain,
+    crackle: textures.crackle,
   };
 }
 

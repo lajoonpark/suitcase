@@ -1,5 +1,5 @@
 import { createLibrary, defineComponent, type ElementNode } from "@openuidev/react-lang";
-import { useContext } from "react";
+import { Fragment, useContext } from "react";
 import { z } from "zod/v4";
 import { useBandStore } from "@/band/bandStore";
 import { chairOf, SOUND_NAMES, type Sound } from "@/band/sounds";
@@ -18,7 +18,7 @@ const knobProps = z.object({
   levers: z
     .string()
     .describe(
-      'Comma-separated lever:direction pairs, e.g. "tempo:-,loudness:-,space:+". Levers: tempo, loudness, brightness, space, swing, density. Direction + or -',
+      'Comma-separated lever:direction pairs, e.g. "tempo:-,loudness:-,space:+". Levers: tempo, loudness, brightness, space, swing, density, rain (rain on the window), crackle (old vinyl). Use rain or crackle only when the feeling really has rain or an old record in it. Direction + or -',
     ),
   value: z.number().optional().describe("Starting position 0..100 (default 50)"),
 });
@@ -119,8 +119,8 @@ function SongMeta({ musicKey, scale, bpm }: { musicKey: string; scale: string; b
 /** The controls array holds two kinds of thing: who plays (one per chair, the last one named), and what the listener can turn. */
 function splitControls(nodes: unknown): { players: ElementNode[]; controls: ElementNode[] } {
   const all = Array.isArray(nodes) ? (nodes as ElementNode[]) : [];
-  const seats = new Map(all.filter((n) => n?.typeName === "Player").map((n) => [chairOf(n.props.sound as Sound), n]));
-  return { players: [...seats.values()], controls: all.filter((n) => n?.typeName !== "Player") };
+  const seats = new Map(all.filter((n): n is ElementNode => !!n && n.typeName === "Player").map((n) => [chairOf(n.props.sound as Sound), n]));
+  return { players: [...seats.values()], controls: all.filter((n): n is ElementNode => !!n && n.typeName !== "Player") };
 }
 
 export const Song = defineComponent({
@@ -132,7 +132,7 @@ export const Song = defineComponent({
     key: z.string().describe('Tonic, e.g. "A", "F#"'),
     scale: z.string().describe('"major", "minor", "dorian", ...'),
     bars: z.number().describe("How many bars this answer holds"),
-    knobs: z.array(z.union([Player.ref, Knob.ref, Toggle.ref])).describe("The four players, then 2 to 4 controls made for this prompt"),
+    knobs: z.array(z.union([Player.ref, Knob.ref, Toggle.ref])).describe("The four players, then 2 to 3 controls made for this prompt"),
     parts: z
       .array(z.union([DrumPattern.ref, Chord.ref, Note.ref]))
       .describe("All musical parts, one per line, in writing order"),
@@ -150,7 +150,11 @@ export const Song = defineComponent({
             </ul>
           )}
         </header>
-        <div className="knob-row">{renderNode(controls)}</div>
+        <div className="knob-row">
+          {controls.map((node, i) => (
+            <Fragment key={`${node.typeName}:${String(node.props?.label ?? i)}`}>{renderNode(node)}</Fragment>
+          ))}
+        </div>
       </section>
     );
   },

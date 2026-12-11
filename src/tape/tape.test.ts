@@ -8,6 +8,7 @@ describe("sharedTapeSchema", () => {
   it("takes a tape as the app makes it", () => {
     expect(sharedTapeSchema.parse(tape())).toEqual(tape());
     expect(sharedTapeSchema.safeParse({ ...tape(), direction: "now hopeful" }).success).toBe(true);
+    expect(sharedTapeSchema.safeParse({ ...tape(), desk: { ...tape().desk, added: ["rain"] } }).success).toBe(true);
   });
 
   it("refuses what is not one", () => {
@@ -21,6 +22,8 @@ describe("sharedTapeSchema", () => {
     expect(refuses({ desk: { ...desk, volumes: { ...desk.volumes, drums: 9 } } })).toBe(true);
     expect(refuses({ desk: { ...desk, out: ["kazoo"] } })).toBe(true);
     expect(refuses({ desk: { ...desk, notes: { bass: "louder" } } })).toBe(true);
+    expect(refuses({ desk: { ...desk, added: ["a", "b", "c", "d", "e", "f"] } })).toBe(true);
+    expect(refuses({ desk: { ...desk, added: ["x".repeat(81)] } })).toBe(true);
   });
 });
 

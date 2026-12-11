@@ -61,4 +61,16 @@ describe("Room", () => {
     frame();
     expect(s.container.querySelectorAll("[data-out]")).toHaveLength(0);
   });
+
+  it("shows rain on the window at mix.rain opacity, paused when dry", () => {
+    const s = studio({ ...NEUTRAL_MIX, rain: 0.6 });
+    frame();
+    const rain = s.container.querySelector<HTMLElement>('[data-light="rain"]')!;
+    expect(Number(rain.style.opacity)).toBeCloseTo(0.6);
+    expect(rain).toHaveAttribute("data-raining");
+    s.state.mix = { ...NEUTRAL_MIX, rain: 0 };
+    frame();
+    expect(Number(rain.style.opacity)).toBe(0);
+    expect(rain).not.toHaveAttribute("data-raining");
+  });
 });

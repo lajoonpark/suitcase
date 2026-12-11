@@ -17,7 +17,7 @@ export interface SharedTape {
   direction?: string;
   /** The whole song as OpenUI Lang. */
   program: string;
-  desk: { trims: Trims; out: readonly Instrument[]; notes: BandNotes; volumes: Volumes };
+  desk: { trims: Trims; out: readonly Instrument[]; notes: BandNotes; volumes: Volumes; added?: readonly string[] };
 }
 
 /** A tape on this visitor's shelf. */
@@ -44,6 +44,7 @@ export const sharedTapeSchema: z.ZodType<SharedTape> = z.strictObject({
     out: z.array(z.enum(INSTRUMENTS as [Instrument, ...Instrument[]])).max(INSTRUMENTS.length),
     notes: z.partialRecord(z.enum(INSTRUMENTS as [Instrument, ...Instrument[]]), z.enum(["busier", "simpler"])),
     volumes: perPlayer(z.number().min(0).max(MAX_VOLUME)),
+    added: z.array(z.string().max(MAX_TITLE_CHARS)).max(5).optional(),
   }),
 });
 

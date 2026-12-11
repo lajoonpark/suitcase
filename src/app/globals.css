@@ -106,7 +106,7 @@ a {
   margin-inline: 6px;
 }
 
-/* Two to four controls share the row and size themselves to fit. */
+/* Two to five controls share the row and size themselves to fit. */
 .knob-row {
   display: grid;
   grid-auto-flow: column;
@@ -114,6 +114,10 @@ a {
   justify-content: center;
   gap: 8px;
   width: 100%;
+}
+
+.knob-row:has(> :nth-child(5)) {
+  gap: 5px;
 }
 
 .control {
@@ -254,6 +258,16 @@ a {
 
 .control:nth-child(even) .control-label {
   transform: rotate(1.2deg);
+}
+
+/* Controls added mid-song land on mustard tape so you spot what's new. */
+.control[data-new] .control-label {
+  background: var(--mustard);
+}
+
+.knob-row:has(> :nth-child(5)) .control-label {
+  padding: 2px 4px 3px;
+  font-size: 15px;
 }
 
 .control-value {

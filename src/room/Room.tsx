@@ -97,6 +97,8 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
       fade("haze", light.haze * 0.5);
       fade("moon", light.dusk ? light.beam : 0);
       fade("sun", light.dusk ? 0 : light.beam);
+      fade("rain", mix.rain);
+      p.named.get("light-rain")!.toggleAttribute("data-raining", mix.rain > 0);
       for (const chair of CHAIRS) p.named.get(`glow-${chair}`)!.parentElement!.toggleAttribute("data-out", mix.out.includes(chair));
     }
     motion.current.now += (motion.current.target - motion.current.now) * EASE;

@@ -57,7 +57,9 @@ function statusText(session: SongSession, ended: boolean, replaying: boolean): s
   if (ended) return session.live ? "The band is picking it up again…" : "That's the song. Play it again, or keep going.";
   if (session.onTape) return `On tape: “${session.prompt}”`;
   if (session.ending) return replaying ? "Playing it again" : "Bringing it home…";
-  return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
+  if (!session.direction) return "Playing until you end it";
+  const invite = session.newControls.length > 1 ? ". Try the new controls." : session.newControls.length === 1 ? ". Try the new knob." : "";
+  return `Heard: “${session.direction}”${invite}`;
 }
 
 interface SuitcaseAppProps {

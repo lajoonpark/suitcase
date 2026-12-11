@@ -8,6 +8,8 @@ Type a feeling ("a sad, lonely melody that will make me sad"). An AI band makes 
 
 **The band dresses for the song.** The AI picks who plays before it writes a note: a music box and a harp for a lullaby, a synth bass and a drum machine for a night drive. Four players, twelve instruments. Touch one to swap what they play mid-song, set their volume, ask them for more or less, or have them sit this one out. Only "more or less" needs the AI; the rest is instant.
 
+**The desk grows while you talk to the band.** Say "make it rain", "old vinyl", or "swap the piano for a violin" mid-song, and the AI puts a working control (on mustard tape) or new player straight into the next bars' answer with no extra request. Rain and vinyl crackle are synthesized live in the browser, and rain streaks down the studio window. See `SongSession.write()` in [`src/song/session.ts`](src/song/session.ts) and the `Player`, `Knob` and `Toggle` components in [`src/lang/library.tsx`](src/lang/library.tsx).
+
 **Songs don't get lost.** Every song puts itself on the tape shelf in your browser. Play it again for free, or pick it up where it stopped. Copy a link, and anyone can play your song, with your band and your knobs, and carry it on. A tape is the song written down as OpenUI Lang, the same language the AI answers in.
 
 **You're in the studio with them.** You sit at the mixing desk and look through the glass at the band. Strings shake, drums jump and piano keys go down on the notes you hear, and the desk's needles follow each player. The light follows the song: warm lamps for most songs, blue moonlight for minor ones, more fog as you add space. It works on phones and from the keyboard.

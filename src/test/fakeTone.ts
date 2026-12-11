@@ -9,7 +9,7 @@ export interface FakeNode {
   /** The arguments of each triggerAttackRelease. */
   played: unknown[][];
   releases: number;
-  gain: { value: number };
+  gain: { value: number; ramps: [number, number][] };
   /** What it plays into. */
   into?: FakeNode;
   /** Set to have the next triggers throw, as Tone does for a start time it can't use. */
@@ -42,8 +42,15 @@ export function fakeTone() {
       wet = { rampTo() {} };
       gain = {
         value: 1,
+        ramps: [] as [number, number][],
         rampTo(value: number) {
           this.value = value;
+        },
+        setValueAtTime(value: number) {
+          this.value = value;
+        },
+        linearRampToValueAtTime(value: number, endTime: number) {
+          this.ramps.push([value, endTime]);
         },
       };
       ready = Promise.resolve();

@@ -50,7 +50,16 @@ describe("buildMessages", () => {
     expect(user).toContain("loneliness: 80/100");
     expect(user).toContain("now make it hopeful");
     expect(user).toContain('Chord("Am", 4, 1, 4)');
-    expect(user).toContain("empty knobs array []");
+    expect(user).toContain("an empty knobs array []");
+  });
+
+  it("invites a new control or player only on a fresh direction", () => {
+    const user = userText({ ...section, direction: "make it rain", fresh: true });
+    expect(user).toContain("make it rain");
+    expect(user).toContain("In the first array put only what the listener's words call for.");
+    expect(user).not.toContain("an empty knobs array []");
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    expect(system).toContain("2 to 3");
   });
 
   it("has the AI cast the band when it opens a song", () => {
@@ -87,7 +96,8 @@ describe("buildMessages", () => {
   it("shows short sections as examples, never a whole song", () => {
     const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
     const examples = system.slice(system.indexOf("## Examples"), system.indexOf("## Important Rules"));
-    expect(examples.match(/root = Song/g)).toHaveLength(2);
+    expect(examples.match(/root = Song/g)).toHaveLength(3);
+    expect(examples).toContain('Knob("rain", "rain:+,brightness:-", 60)');
     expect(examples).not.toContain(", 8, 1, 4");
   });
 });

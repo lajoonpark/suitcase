@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Renderer } from "@openuidev/react-lang";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useBandStore } from "@/band/bandStore";
@@ -54,5 +54,41 @@ describe("live controls", () => {
   it("flips a toggle and releases it", () => {
     fireEvent.click(screen.getByRole("switch", { name: "let it resolve hopefully" }));
     expect(useKnobStore.getState().knobs[1].value).toBe(1);
+  });
+
+  it("marks added controls with data-new and leaves opening controls alone", () => {
+    const opening = screen.getByRole("slider", { name: "loneliness" }).closest(".control")!;
+    expect(opening).not.toHaveAttribute("data-new");
+
+    act(() => {
+      useKnobStore.getState().addKnobs([
+        { kind: "knob", label: "rain", value: 60, levers: [] },
+        { kind: "toggle", label: "vinyl", value: 1, levers: [] },
+      ]);
+    });
+    const grown =
+      'root = Song("Empty Rooms", 70, "A", "minor", 2, [Player("upright piano"), Player("acoustic guitar"), Player("electric bass"), Player("drum kit"), Knob("loneliness", "tempo:-", 40), Toggle("let it resolve hopefully", "brightness:+", false), Knob("rain", "rain:+", 60), Toggle("vinyl", "crackle:+", true)], [])\n';
+    render(<Renderer library={library} response={grown} isStreaming={false} />);
+    expect(screen.getByRole("slider", { name: "rain" }).closest(".control")).toHaveAttribute("data-new");
+    expect(screen.getByRole("switch", { name: "vinyl" }).closest(".control")).toHaveAttribute("data-new");
+  });
+
+  it("keeps a drag going on the same DOM node when a new control arrives or evicts an older one mid-drag", () => {
+    cleanup();
+    const startSource =
+      'root = Song("Empty Rooms", 70, "A", "minor", 2, [Knob("loneliness", "tempo:-", 40), Knob("rain", "rain:+", 60), Knob("vinyl", "crackle:+", 30)], [])\n';
+    const grownSource =
+      'root = Song("Empty Rooms", 70, "A", "minor", 2, [Player("upright piano"), Player("acoustic guitar"), Player("electric bass"), Player("drum kit"), Knob("loneliness", "tempo:-", 40), Knob("vinyl", "crackle:+", 30), Knob("thunder", "loudness:+", 70)], [])\n';
+    useKnobStore.getState().setKnobs(parseProgram(startSource, true).knobs);
+    const view = render(<Renderer library={library} response={startSource} isStreaming={false} />);
+    const knob = view.getByRole("slider", { name: "vinyl" });
+    knob.setPointerCapture = () => {};
+    fireEvent.pointerDown(knob, { pointerId: 1, clientY: 100 });
+
+    view.rerender(<Renderer library={library} response={grownSource} isStreaming={false} />);
+
+    expect(view.getByRole("slider", { name: "vinyl" })).toBe(knob);
+    fireEvent.pointerMove(knob, { pointerId: 1, clientY: 10 });
+    expect(useKnobStore.getState().knobs.find((k) => k.label === "vinyl")!.value).toBeCloseTo(80);
   });
 });

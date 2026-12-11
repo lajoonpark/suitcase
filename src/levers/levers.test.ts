@@ -4,6 +4,7 @@ import { LEVERS, type KnobSpec } from "@/music/types";
 import {
   applyLevers,
   faderPosition,
+  formatLevers,
   keepAtDensity,
   leverSums,
   NEUTRAL_MIX,
@@ -11,6 +12,7 @@ import {
   parkedFaders,
   parseLevers,
   performed,
+  textureLevels,
   trimFor,
 } from "./levers";
 
@@ -150,5 +152,23 @@ describe("a fader with a one-way range", () => {
     expect(applyLevers([knob("swing", 50)], swing).swing).toBe(0);
     const density = { ...NO_TRIMS, density: trimFor("density", 1, [knob("density", 100)]) };
     expect(faderPosition("density", [knob("density", 50)], density)).toBe(1);
+  });
+});
+
+describe("textures", () => {
+  it("turns a rain control straight into rain, from nothing to full", () => {
+    const at = (value: number) => applyLevers([k("rain", value, "rain:+")]).rain;
+    expect([at(0), at(50), at(100)]).toEqual([0, 0.5, 1]);
+    expect(applyLevers([k("dry", 100, "rain:-")]).rain).toBe(0);
+    expect(applyLevers([k("storm", 80, "rain:+"), k("rain", 60, "rain:+")]).rain).toBe(1);
+    expect(applyLevers([{ kind: "toggle", label: "vinyl", value: 1, levers: parseLevers("crackle:+") }]).crackle).toBe(1);
+    expect(applyLevers([{ kind: "toggle", label: "vinyl", value: 0, levers: parseLevers("crackle:+") }]).crackle).toBe(0);
+  });
+
+  it("keeps textures away from the six faders, starts silent, and round-trips", () => {
+    expect(Object.keys(leverSums([k("rain", 100, "rain:+,space:+")]))).toEqual([...LEVERS]);
+    expect(textureLevels([k("rain", 40, "rain:+"), k("vinyl", 70, "crackle:+")])).toEqual({ rain: 0.4, crackle: 0.7 });
+    expect(NEUTRAL_MIX).toMatchObject({ rain: 0, crackle: 0 });
+    expect(formatLevers(parseLevers("rain:+,brightness:-"))).toBe("rain:+,brightness:-");
   });
 });
