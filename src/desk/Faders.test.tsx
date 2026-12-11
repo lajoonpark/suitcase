@@ -37,15 +37,33 @@ describe("Faders", () => {
     space.getBoundingClientRect = () => ({ top: 0, bottom: 134, height: 134 }) as DOMRect;
     fireEvent.pointerDown(space, { clientY: 75 }); // low on the cap
     expect(at("space")).toBe(50);
-    fireEvent.pointerMove(space, { clientY: 55 });
+    fireEvent.pointerMove(space, { buttons: 1, clientY: 55 });
     expect(at("space")).toBe(70);
-    fireEvent.pointerMove(space, { clientY: -500 });
+    fireEvent.pointerMove(space, { buttons: 1, clientY: -500 });
     expect(at("space")).toBe(100);
     fireEvent.pointerUp(space);
-    fireEvent.pointerMove(space, { clientY: 75 });
+    fireEvent.pointerMove(space, { buttons: 1, clientY: 75 });
     expect(at("space")).toBe(100);
     fireEvent.doubleClick(space);
     expect(at("space")).toBe(50);
+  });
+
+  it("lets go when the release or the pointer itself was lost", () => {
+    render(<Faders parked={{}} />);
+    const space = fader("space");
+    space.setPointerCapture = vi.fn();
+    space.getBoundingClientRect = () => ({ top: 0, bottom: 134, height: 134 }) as DOMRect;
+    fireEvent.pointerDown(space, { buttons: 1, clientY: 67 });
+    fireEvent.pointerMove(space, { buttons: 1, clientY: 47 });
+    expect(at("space")).toBe(70);
+    fireEvent.pointerMove(space, { buttons: 0, clientY: 100 });
+    expect(at("space")).toBe(70);
+    expect(space).not.toHaveAttribute("data-dragging");
+
+    fireEvent.pointerDown(space, { buttons: 1, clientY: 47 });
+    fireEvent.lostPointerCapture(space);
+    fireEvent.pointerMove(space, { buttons: 1, clientY: 100 });
+    expect(at("space")).toBe(70);
   });
 
   it("goes straight to a press on the empty track", () => {
@@ -66,7 +84,7 @@ describe("Faders", () => {
     expect(swing).toHaveAccessibleDescription("No off-beat notes to swing");
     fireEvent.keyDown(swing, { key: "ArrowUp" });
     fireEvent.pointerDown(swing, { clientY: 20 });
-    fireEvent.pointerMove(swing, { clientY: 10 });
+    fireEvent.pointerMove(swing, { buttons: 1, clientY: 10 });
     expect(trims()).toEqual(NO_TRIMS);
     expect(fader("tempo")).not.toHaveAttribute("aria-disabled");
   });

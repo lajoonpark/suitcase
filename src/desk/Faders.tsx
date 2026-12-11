@@ -46,6 +46,7 @@ function Fader({ lever, parked }: { lever: Lever; parked?: string }) {
   const moveTo = (p: number) => useTrimStore.getState().setTrim(lever, trimFor(lever, p, useKnobStore.getState().knobs));
   const reset = () => useTrimStore.getState().resetTrim(lever);
 
+  const letGo = () => setDragging(false);
   const drag = (e: PointerEvent<HTMLDivElement>) => {
     const { bottom, height } = e.currentTarget.getBoundingClientRect();
     if (height > CAP_PX) moveTo((bottom - CAP_PX / 2 - (e.clientY - grip.current)) / (height - CAP_PX));
@@ -59,6 +60,12 @@ function Fader({ lever, parked }: { lever: Lever; parked?: string }) {
     grip.current = onCap ? offset : 0;
     setDragging(true);
     if (!onCap) drag(e);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    // The release can happen where this fader never hears of it. Don't follow a cursor that holds nothing.
+    if (!(e.buttons & 1)) letGo();
+    else if (!parked) drag(e);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (parked) return;
@@ -86,9 +93,11 @@ function Fader({ lever, parked }: { lever: Lever; parked?: string }) {
         data-dragging={(dragging && !parked) || undefined}
         style={{ "--cap": `${CAP_PX}px`, "--p": position } as CSSProperties}
         onPointerDown={onPointerDown}
-        onPointerMove={(e) => dragging && !parked && drag(e)}
-        onPointerUp={() => setDragging(false)}
-        onPointerCancel={() => setDragging(false)}
+        onPointerMove={onPointerMove}
+        onPointerUp={letGo}
+        onPointerCancel={letGo}
+        onLostPointerCapture={letGo}
+        onDragStart={(e) => e.preventDefault()}
         onDoubleClick={() => !parked && reset()}
         onKeyDown={onKeyDown}
       >

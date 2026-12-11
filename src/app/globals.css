@@ -141,6 +141,8 @@ a {
   aspect-ratio: 1;
   touch-action: none;
   cursor: ns-resize;
+  -webkit-user-select: none;
+  user-select: none; /* dragging must not select text */
   border-radius: 50%;
 }
 

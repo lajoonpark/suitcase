@@ -100,6 +100,8 @@
   min-height: 0;
   cursor: grab;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none; /* dragging must not select text */
   background:
     linear-gradient(var(--ink), var(--ink)) center / 6px 100% no-repeat,
     repeating-linear-gradient(0deg, rgba(240, 223, 192, 0.4) 0 2px, transparent 2px 10%) center / 24px 100% no-repeat;

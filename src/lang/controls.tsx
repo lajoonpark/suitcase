@@ -35,18 +35,21 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
   const angle = start + (value / 100) * SWEEP_DEG;
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button > 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { y: e.clientY, value };
     grab();
   };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
-    set(drag.current.value + ((drag.current.y - e.clientY) / DRAG_RANGE_PX) * 100);
-  };
-  const onPointerUp = () => {
+  const letGo = () => {
     if (!drag.current) return;
     drag.current = null;
     release();
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    // The release can happen where this knob never hears of it. Don't follow a cursor that holds nothing.
+    if (!(e.buttons & 1)) letGo();
+    if (!drag.current) return;
+    set(drag.current.value + ((drag.current.y - e.clientY) / DRAG_RANGE_PX) * 100);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const steps: Record<string, number> = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5, PageUp: 20, PageDown: -20 };
@@ -73,8 +76,10 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
         aria-valuenow={Math.round(value)}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerUp={letGo}
+        onPointerCancel={letGo}
+        onLostPointerCapture={letGo}
+        onDragStart={(e) => e.preventDefault()}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
       >
