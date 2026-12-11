@@ -1,38 +1,86 @@
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import type { ChatMessage } from "@/server/openrouter";
-import { promptExample } from "./fixtures/sad";
+import { planFor } from "./form";
 import spec from "./openui.spec.json";
 
-export type ComposeMode = "new" | "rewrite" | "continue";
+/** Opening a song, writing its next bars while it plays, or bringing it to a close. */
+export type ComposeMode = "new" | "next" | "ending";
 
-export const composeRequestSchema = z.object({
-  mode: z.enum(["new", "rewrite", "continue"]),
+/** The opening request writes this many bars; the rest is written while they play. */
+export const OPENING_BARS = 2;
+const MAX_BAR = 100_000;
+/** The most bars one request may ask for. */
+export const MAX_SECTION_BARS = 4;
+
+const requestShape = z.object({
+  mode: z.enum(["new", "next", "ending"]),
   prompt: z.string().trim().min(1).max(300),
-  context: z.string().max(40_000).optional(),
+  /** What the listener last told the band while the song was playing. */
+  direction: z.string().trim().min(1).max(300).optional(),
+  context: z.string().max(16_000).optional(),
   knobs: z
     .array(z.object({ label: z.string().max(80), value: z.number().min(0).max(100) }))
     .max(8)
     .optional(),
-  fromBar: z.number().int().min(1).max(256).optional(),
-  toBar: z.number().int().min(1).max(256).optional(),
+  fromBar: z.number().int().min(1).max(MAX_BAR).optional(),
+  toBar: z.number().int().min(1).max(MAX_BAR).optional(),
   byokKey: z.string().min(1).max(300).optional(),
 });
 
+/** One request is one section: it counts once against the free tier, so it can't ask for a whole album. */
+export const composeRequestSchema = requestShape.refine(
+  ({ fromBar = 1, toBar = fromBar }) => toBar >= fromBar && toBar < fromBar + MAX_SECTION_BARS,
+  "Ask for 1 to 4 bars at a time.",
+);
+
 export type ComposeRequest = z.infer<typeof composeRequestSchema>;
 
-const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes a feeling and you compose a short instrumental sketch for it: drums, guitar chords, bass and a piano melody. Your answer is played live while you write it, so you answer ONLY in OpenUI Lang, never in prose, and never inside code fences.
+const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes a feeling and you play an instrumental song for it: drums, guitar chords, bass and a piano melody. You improvise: each answer holds only the next few bars, and it is played live while you write the ones after it. Answer ONLY in OpenUI Lang, never in prose, and never inside code fences.
 
 Write root = Song(...) with every part inline in its arrays, one component per line, in this exact order:
-1. The Song header (title, bpm, key, scale, bars).
-2. 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes.
-3. DrumPattern lines (repeat one pattern for many bars; use fills sparingly).
-4. Then the music bar by bar, because each bar plays as soon as the next one starts: for bar 1, its Chord(s), then its bass Notes, then its piano Notes; then the same for bar 2, and so on. Never go back to an earlier bar.`;
+1. The Song header (title, bpm, key, scale, and how many bars this answer holds).
+2. When you open a song: 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes. After the opening the controls exist already, so write [].
+3. One DrumPattern for the bars you were asked for (a second one only for a fill in the last bar).
+4. Then the music bar by bar, because each bar plays as soon as it is written: for the first bar, its Chord(s), then its bass Notes, then its piano Notes; then the same for the next bar. Never go back to an earlier bar, and stop after the last bar you were asked for.`;
+
+/** An opening and the bars after it: what every answer should look like. */
+const OPENING_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
+  Knob("loneliness", "tempo:-,loudness:-,brightness:-,space:+,density:-", 40),
+  Toggle("let it resolve hopefully", "brightness:+,loudness:+", false)
+], [
+  DrumPattern(1, 2, "x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x."),
+  Chord("Am", 1, 1, 4, true),
+  Note("bass", "A2", 1, 1, 4, 0.8),
+  Chord("F", 2, 1, 4, true),
+  Note("bass", "F2", 2, 1, 4, 0.8),
+  Note("piano", "A4", 2, 1, 1.5, 0.7),
+  Note("piano", "G4", 2, 2.5, 0.5, 0.6),
+  Note("piano", "F4", 2, 3, 1, 0.65),
+  Note("piano", "E4", 2, 4, 1, 0.6)
+])`;
+
+const NEXT_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [], [
+  DrumPattern(3, 2, "x.......x.....x.", "....x.......x...", "x.x.x.x.x.x.x.x."),
+  Chord("C", 3, 1, 4, true),
+  Note("bass", "C3", 3, 1, 2, 0.8),
+  Note("bass", "G2", 3, 3, 2, 0.75),
+  Note("piano", "E4", 3, 1, 2, 0.7),
+  Note("piano", "G4", 3, 3, 1, 0.65),
+  Note("piano", "C5", 3, 4, 1, 0.75),
+  Chord("G", 4, 1, 4, true),
+  Note("bass", "G2", 4, 1, 4, 0.8),
+  Note("piano", "B4", 4, 1, 1.5, 0.7),
+  Note("piano", "A4", 4, 2.5, 0.5, 0.6),
+  Note("piano", "G4", 4, 3, 2, 0.65)
+])`;
 
 const RULES = [
+  "Write exactly one parts array: open it after the controls, put every DrumPattern, Chord and Note straight into it, and close it once, after the last note of the last bar. No array per bar, no arrays inside it, no named parts, nothing after the closing ]).",
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",
-  "Bar 1 is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
-  "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests, ending on a chord tone.",
+  "Bar 1 of the song is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
+  "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests. Pick up where the last bar left off.",
+  "This song may play for a long time, so it must keep moving. A chord progression or a melody figure goes round twice in a row at most; compare with the chords and tune just played, then change it. Do not start every section on the home chord.",
   "Bass: between E1 and G3, mostly roots and fifths on strong beats.",
   'Chord symbols use these qualities only: "", m, 7, maj7, m7, dim, aug, sus2, sus4, add9, 5, 6, m6, 9, m9 (e.g. "Am7", "Fmaj7").',
   'DrumPattern steps are 16 characters: "x" hit, "X" accent, "." rest. Leave drums out entirely if the mood wants silence.',
@@ -40,13 +88,28 @@ const RULES = [
   "Velocity is 0..1. Match tempo, density and dynamics to the feeling.",
 ];
 
+/**
+ * OpenUI's stock advice is to name components and define them after the root.
+ * A song has to arrive in playing order, so that advice contradicts ours, and a
+ * model that follows half of each writes parts the song never refers to.
+ */
+const CONFLICTING_ADVICE = [
+  /^4\. Use references for readability.*\n/m,
+  / Sub-components can be inline or referenced; prefer references for better streaming\./,
+  /## Hoisting & Streaming \(CRITICAL\)[\s\S]*?(?=## Examples)/,
+  /^2\. Every referenced name is defined\..*\n/m,
+];
+
 let cachedSystemPrompt: string | null = null;
 
 export function systemPrompt(): string {
-  cachedSystemPrompt ??= generateSystemPrompt({
-    library: spec as LibrarySpec,
-    promptOptions: { preamble: PREAMBLE, examples: [promptExample.trim()], additionalRules: RULES },
-  });
+  cachedSystemPrompt ??= CONFLICTING_ADVICE.reduce(
+    (prompt, advice) => prompt.replace(advice, ""),
+    generateSystemPrompt({
+      library: spec as LibrarySpec,
+      promptOptions: { preamble: PREAMBLE, examples: [OPENING_EXAMPLE, NEXT_EXAMPLE], additionalRules: RULES },
+    }),
+  );
   return cachedSystemPrompt;
 }
 
@@ -57,20 +120,22 @@ function knobLines(knobs: ComposeRequest["knobs"]): string {
 
 function userMessage(req: ComposeRequest): string {
   if (req.mode === "new") {
-    return `The listener's prompt: "${req.prompt}"\n\nCompose an 8-bar song for it.`;
+    return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only. You will be asked for the next bars while these play.`;
   }
   const from = req.fromBar ?? 1;
-  const to = req.toBar ?? from + 7;
+  const to = req.toBar ?? from + 1;
+  const count = to - from + 1;
   const task =
-    req.mode === "rewrite"
-      ? `The listener turned the controls. Rewrite bars ${from}..${to} so the music matches the control values below (0 = not at all, 100 = as much as possible), while keeping the song recognizable.`
-      : `Continue the song with bars ${from}..${to}, following on naturally from where it ends.`;
+    req.mode === "ending"
+      ? `These are the last bars of the song. Write bars ${from}..${to} as its ending: slow the movement down, resolve to the home chord, and let the final chord and notes ring through the last bar.`
+      : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
   return [
     `The listener's prompt: "${req.prompt}"`,
     `The song so far:\n${req.context ?? ""}`,
-    `Current controls:\n${knobLines(req.knobs)}`,
+    `The controls right now (0 = not at all, 100 = as much as possible). Let the new bars follow them:\n${knobLines(req.knobs)}`,
+    ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
     task,
-    `Write root = Song(...) with the same title, bpm, key, scale and bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers.`,
+    `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`,
   ].join("\n\n");
 }
 

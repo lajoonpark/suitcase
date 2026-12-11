@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMessages, composeRequestSchema } from "./prompt";
+import { buildMessages, composeRequestSchema, type ComposeRequest } from "./prompt";
 
 describe("buildMessages", () => {
   it("puts the OpenUI component library in the system prompt", () => {
@@ -10,33 +10,80 @@ describe("buildMessages", () => {
     expect(user.content).toContain("sad");
   });
 
+  it("gives one writing order: bar by bar, with no instruction to write a whole part first", () => {
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    expect(system).toContain("bar by bar");
+    expect(system).not.toMatch(/then all (Chords|bass|piano)/i);
+  });
+
+  it("asks for every part inline in one array, with nothing suggesting named parts instead", () => {
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    expect(system).toContain("exactly one parts array");
+    expect(system).not.toMatch(/prefer references|use references|component definitions|hoisting|every defined name/i);
+    expect(system).toContain("## Examples");
+    expect(system).toContain("Arguments are POSITIONAL");
+  });
+
   it("never shows the model the invalid fixture note", () => {
     expect(buildMessages({ mode: "new", prompt: "sad" })[0].content).not.toContain('"H4"');
   });
 
-  it("asks a rewrite for notes only, in a bar range, at the current knob values", () => {
-    const msgs = buildMessages({
-      mode: "rewrite",
-      prompt: "sad",
-      fromBar: 5,
-      toBar: 8,
-      knobs: [{ label: "loneliness", value: 80 }],
-      context: "root = ...",
-    });
-    const user = msgs[msgs.length - 1].content;
-    expect(user).toContain("bars 5..8");
+  const section: ComposeRequest = {
+    mode: "next",
+    prompt: "sad",
+    direction: "now make it hopeful",
+    fromBar: 5,
+    toBar: 6,
+    knobs: [{ label: "loneliness", value: 80 }],
+    context: 'Chord("Am", 4, 1, 4)',
+  };
+  const userText = (req: ComposeRequest) => buildMessages(req)[1].content;
+
+  it("asks for the opening bars only: the rest is written while they play", () => {
+    expect(userText({ mode: "new", prompt: "sad" })).toContain("bars 1..2");
+  });
+
+  it("asks for the next bars with what the listener wants right now and what was just played", () => {
+    const user = userText(section);
+    expect(user).toContain("bars 5..6");
     expect(user).toContain("loneliness: 80/100");
-    expect(user).toContain("root = ...");
+    expect(user).toContain("now make it hopeful");
+    expect(user).toContain('Chord("Am", 4, 1, 4)');
     expect(user).toContain("empty knobs array []");
   });
 
-  it("asks a continuation to pick up after the last bar", () => {
-    const msgs = buildMessages({ mode: "continue", prompt: "sad", fromBar: 9, toBar: 16, context: "root = ..." });
-    expect(msgs[msgs.length - 1].content).toContain("bars 9..16");
+  it("gives the song a shape: an idea, the idea again, a contrast, the idea back", () => {
+    const at = (fromBar: number) => userText({ ...section, fromBar, toBar: fromBar + 1 });
+    expect(at(3)).toMatch(/opening idea/i);
+    expect(at(9)).toMatch(/contrast/i);
+    expect(at(17)).toMatch(/bring the opening idea back/i);
+    expect(at(7)).toMatch(/close the phrase/i);
+    expect(at(5)).not.toMatch(/close the phrase/i);
+  });
+
+  it("asks for an ending when the listener ends the song", () => {
+    const user = userText({ ...section, mode: "ending" });
+    expect(user).toMatch(/last bars/i);
+    expect(user).toContain("bars 5..6");
+    expect(user).not.toMatch(/contrast|close the phrase/i);
+  });
+
+  it("shows short sections as examples, never a whole song", () => {
+    const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
+    const examples = system.slice(system.indexOf("## Examples"), system.indexOf("## Important Rules"));
+    expect(examples.match(/root = Song/g)).toHaveLength(2);
+    expect(examples).not.toContain(", 8, 1, 4");
   });
 });
 
 describe("composeRequestSchema", () => {
+  it("refuses a request for more bars than a section holds", () => {
+    const ask = (toBar: number) => composeRequestSchema.safeParse({ mode: "next", prompt: "x", fromBar: 5, toBar }).success;
+    expect(ask(8)).toBe(true);
+    expect(ask(40)).toBe(false);
+    expect(ask(4)).toBe(false);
+  });
+
   it("rejects empty and over-long prompts", () => {
     expect(composeRequestSchema.safeParse({ mode: "new", prompt: "" }).success).toBe(false);
     expect(composeRequestSchema.safeParse({ mode: "new", prompt: "x".repeat(301) }).success).toBe(false);

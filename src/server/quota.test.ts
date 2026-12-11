@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeRedis } from "@/test/fakeRedis";
-import { checkAndConsume, freeTierOpen, recordSpend, visitorKeys } from "./quota";
+import { addSpend, checkAndConsume, reserveSpend, TYPICAL_COST_USD, visitorKeys } from "./quota";
 
 const today = "2026-12-11";
 const keys = (cookieId: string, ipHash = "ip-1") => ({ cookieId, ipHash });
@@ -16,9 +16,9 @@ describe("checkAndConsume", () => {
     expect(await checkAndConsume(redis, keys("a"), "song", today)).toEqual({ ok: false, remaining: 0 });
   });
 
-  it("allows 15 rewrites a day and denies the 16th", async () => {
-    for (let i = 0; i < 15; i++) await checkAndConsume(redis, keys("a"), "rewrite", today);
-    expect((await checkAndConsume(redis, keys("a"), "rewrite", today)).ok).toBe(false);
+  it("allows 120 sections a day and denies the next", async () => {
+    for (let i = 0; i < 120; i++) await checkAndConsume(redis, keys("a"), "section", today);
+    expect((await checkAndConsume(redis, keys("a"), "section", today)).ok).toBe(false);
     expect((await checkAndConsume(redis, keys("a"), "song", today)).ok).toBe(true);
   });
 
@@ -42,10 +42,18 @@ describe("checkAndConsume", () => {
 describe("spend cap", () => {
   it("closes the free tier once today's spend passes the cap", async () => {
     const redis = new FakeRedis();
-    expect(await freeTierOpen(redis, today, 5)).toBe(true);
-    await recordSpend(redis, today, 5.01);
-    expect(await freeTierOpen(redis, today, 5)).toBe(false);
-    expect(await freeTierOpen(redis, "2026-12-12", 5)).toBe(true);
+    expect(await reserveSpend(redis, today, 5)).toBe(true);
+    await addSpend(redis, today, 5.01);
+    expect(await reserveSpend(redis, today, 5)).toBe(false);
+    expect(await reserveSpend(redis, "2026-12-12", 5)).toBe(true);
+  });
+
+  it("holds against a burst of requests, and a refused one sets nothing aside", async () => {
+    const redis = new FakeRedis();
+    const cap = TYPICAL_COST_USD * 4.5;
+    const answers = await Promise.all(Array.from({ length: 50 }, () => reserveSpend(redis, today, cap)));
+    expect(answers.filter(Boolean)).toHaveLength(5);
+    expect(await redis.get(`spend:${today}`)).toBeCloseTo(TYPICAL_COST_USD * 5);
   });
 });
 

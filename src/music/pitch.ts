@@ -4,6 +4,9 @@ const PITCH_RE = /^([A-G])([#b]?)(-?\d)$/;
 
 export const BEATS_PER_BAR = 4;
 
+/** A song starts one silent bar early, so its first notes have time to fly onto the glass. */
+export const LEAD_IN_BEATS = BEATS_PER_BAR;
+
 /** "A4" -> 69. Returns null for anything that is not a valid pitch name. */
 export function pitchToMidi(name: string): number | null {
   const m = PITCH_RE.exec(name.trim());

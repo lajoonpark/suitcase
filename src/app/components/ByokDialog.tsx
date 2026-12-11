@@ -85,10 +85,10 @@ export function ByokDialog({ open, reason, badKey, onClose, onSaved }: ByokDialo
               Forget my saved key
             </button>
           )}
-          <button type="button" className={styles.secondaryButton} onClick={onClose}>
+          <button type="button" className={styles.quietButton} onClick={onClose}>
             Not now
           </button>
-          <button type="submit" className={styles.composeButton} disabled={!key.trim()}>
+          <button type="submit" className={styles.button} disabled={!key.trim()}>
             Save and continue
           </button>
         </div>

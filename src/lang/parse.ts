@@ -10,7 +10,7 @@ export interface ParsedProgram {
   chords: ChordProps[];
   notes: NoteProps[];
   errors: string[];
-  /** The bar of the last part statement in the stream (0 before any parts). */
+  /** How far the music is written: the bar of the last chord or note (1 while there are only drums, 0 before any parts). */
   lastPartBar: number;
 }
 
@@ -48,6 +48,24 @@ function toKnob(node: ElementNode): KnobSpec | null {
   return { kind: "knob", label, value: Math.min(100, Math.max(0, v)), levers: pulls };
 }
 
+/** A part on its own: its arguments are plain values, so it holds no brackets outside its strings. */
+const PART_CALL = /\b(?:DrumPattern|Chord|Note)\((?:"[^"\n]*"|[^()"])*\)/g;
+
+/**
+ * The song's parts in writing order, wherever they were written. Models do not
+ * always keep them in the one array asked for (they open an array per bar, nest
+ * them, or close the song and carry on underneath), and OpenUI drops whatever
+ * is not where the schema wants it. So the parts are gathered into one plain
+ * array first, and OpenUI checks each of them as usual.
+ */
+function gatherParts(text: string): { parts: ElementNode[]; errors: string[] } {
+  const calls = text.match(PART_CALL);
+  if (!calls) return { parts: [], errors: [] };
+  const source = `root = Song("", 1, "C", "major", 1, [], [\n${calls.join(",\n")}\n])\n`;
+  const { root, meta } = createStreamingParser(schema, "Song").set(source, true);
+  return { parts: elements(root?.props.parts), errors: meta.errors.map((e) => `${e.component}${e.path}: ${e.message}`) };
+}
+
 /**
  * Parse (possibly still-streaming) OpenUI Lang into the song's pieces.
  * While streaming, only complete lines are considered, so a half-written
@@ -59,10 +77,12 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
   if (!usable.trim()) return result;
 
   let root: ElementNode | null;
+  let parts: ElementNode[];
   try {
-    const parsed = createStreamingParser(schema, "Song").set(usable, complete);
-    root = parsed.root;
-    result.errors = parsed.meta.errors.map((e) => `${e.component}${e.path}: ${e.message}`);
+    root = createStreamingParser(schema, "Song").set(usable, complete).root;
+    const gathered = gatherParts(usable);
+    parts = gathered.parts;
+    result.errors = gathered.errors;
   } catch (err) {
     result.errors.push(`parse failed: ${err instanceof Error ? err.message : String(err)}`);
     return result;
@@ -74,10 +94,11 @@ export function parseProgram(text: string, complete: boolean): ParsedProgram {
     const knob = toKnob(node);
     if (knob) result.knobs.push(knob);
   }
-  for (const node of elements(root.props.parts)) {
+  for (const node of parts) {
     if (node.typeName === "DrumPattern") {
       result.drums.push(node.props as DrumPatternProps);
-      result.lastPartBar = (node.props as DrumPatternProps).fromBar;
+      // Drums are written ahead for many bars, so they say nothing about how far the music is.
+      result.lastPartBar ||= 1;
     } else if (node.typeName === "Chord") {
       result.chords.push(node.props as ChordProps);
       result.lastPartBar = (node.props as ChordProps).bar;

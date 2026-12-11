@@ -1,0 +1,414 @@
+.desk {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  height: clamp(278px, 37.5dvh, 350px);
+  padding: 0 22px;
+  border-top: 4px solid var(--ink);
+  background:
+    repeating-linear-gradient(91deg, rgba(31, 20, 16, 0.16) 0 2px, transparent 2px 13px),
+    repeating-linear-gradient(89.4deg, rgba(31, 20, 16, 0.1) 0 1px, transparent 1px 29px),
+    var(--walnut-light);
+}
+
+.console {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(270px, 26%) minmax(0, 1fr) minmax(244px, 20%) 204px;
+  grid-template-rows: minmax(0, 1fr);
+  border: solid var(--ink);
+  border-width: 0 4px;
+  background: var(--enamel);
+  color: var(--paper);
+}
+
+/* A padded walnut arm rest along the front edge. */
+.desk::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 14px;
+  border-top: 4px solid var(--ink);
+  background: var(--walnut-light);
+}
+
+.console > * {
+  min-width: 0;
+  /* a screw in each corner of every panel */
+  --screw: radial-gradient(circle 5px, var(--ink) 1.4px, #a8976b 1.6px 3.4px, var(--ink) 3.6px 4.8px, transparent 5px);
+  padding: 16px 20px 28px;
+  background-image: var(--screw), var(--screw), var(--screw), var(--screw);
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  background-position: 4px 4px, calc(100% - 4px) 4px, 4px calc(100% - 16px), calc(100% - 4px) calc(100% - 16px);
+}
+
+.console > * + * {
+  border-left: 3px solid rgba(31, 20, 16, 0.55);
+}
+
+.console > .faderBay {
+  padding-inline: 10px;
+}
+
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.song {
+  display: grid;
+  align-items: center;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mustard) transparent;
+}
+
+.faderBay {
+  position: relative;
+  background-color: var(--enamel-dark);
+}
+
+.machine {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Faders */
+.faders {
+  list-style: none;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.fader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  width: 30px;
+  min-height: 0;
+  cursor: grab;
+  touch-action: none;
+  background:
+    linear-gradient(var(--ink), var(--ink)) center / 6px 100% no-repeat,
+    repeating-linear-gradient(0deg, rgba(240, 223, 192, 0.4) 0 2px, transparent 2px 10%) center / 24px 100% no-repeat;
+}
+
+.cap {
+  position: absolute;
+  left: 50%;
+  bottom: calc((100% - var(--cap)) * var(--p));
+  width: 27px;
+  height: var(--cap);
+  margin-left: -13.5px;
+  border: 3px solid var(--ink);
+  border-radius: 5px;
+  background: linear-gradient(180deg, var(--mustard) 0 42%, var(--ink) 42% 54%, #c78a2c 54% 100%);
+  transition: bottom 260ms cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+
+.track:hover .cap {
+  filter: brightness(1.12);
+}
+
+/* Under the hand it keeps up exactly. */
+.track[data-dragging] {
+  cursor: grabbing;
+}
+
+.track[data-dragging] .cap {
+  transition: none;
+}
+
+.track:focus-visible {
+  outline: 3px solid var(--mustard);
+  outline-offset: 2px;
+}
+
+/* Nothing in this song for it to change. */
+.track[aria-disabled] {
+  cursor: not-allowed;
+}
+
+.track[aria-disabled] .cap {
+  background: linear-gradient(180deg, #a8976b 0 42%, var(--ink) 42% 54%, #8f7a52 54% 100%);
+  filter: none;
+}
+
+.fader[data-parked] .faderLabel {
+  opacity: 0.75;
+}
+
+/* A scrap of paper over the faders, so the reason fits. */
+.reason {
+  position: absolute;
+  inset: auto 8px 46px;
+  z-index: 1;
+  padding: 5px 8px;
+  border: 3px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-hand), cursive;
+  font-size: 16px;
+  line-height: 1.15;
+  text-align: center;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.track:hover ~ .reason,
+.track:focus-visible ~ .reason {
+  visibility: visible;
+}
+
+.faderLabel {
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(15px, 1.2vw, 17px);
+  line-height: 1;
+  color: var(--paper);
+}
+
+/* Meters */
+.meters {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.meter svg {
+  width: 100%;
+  max-height: 52px;
+}
+
+.meterFace {
+  fill: #f6dfa8;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.meterArc,
+.meterHot {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.meterHot {
+  stroke: #c2412a;
+  stroke-width: 5;
+}
+
+.needle {
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.meterPivot {
+  fill: var(--ink);
+}
+
+.meterLabel {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-hand), cursive;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.meterLabel::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--chip);
+}
+
+.meterLabel[data-instrument="bass"] {
+  --chip: var(--color-bass);
+}
+.meterLabel[data-instrument="guitar"] {
+  --chip: var(--color-guitar);
+}
+.meterLabel[data-instrument="piano"] {
+  --chip: var(--color-piano);
+}
+.meterLabel[data-instrument="drums"] {
+  --chip: var(--color-drums);
+}
+
+/* Tape machine */
+.reels {
+  display: block;
+  flex: 0 0 auto;
+  width: 150px;
+}
+
+.reelPlate {
+  fill: #8f7a52;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.reel {
+  fill: #e9d3a6;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+}
+
+.reelHole {
+  fill: #6b4226;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.reelHub {
+  fill: var(--ink);
+}
+
+.tapePath {
+  fill: none;
+  stroke: #4a2d1c;
+  stroke-width: 3;
+}
+
+.reelHead {
+  fill: var(--mustard);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+/* Small laptops: the knobs need the room more than the edges do. */
+@media (max-width: 1380px) {
+  .desk {
+    padding-inline: 10px;
+  }
+
+  .console {
+    grid-template-columns: minmax(282px, 25%) minmax(0, 1fr) 244px 196px;
+  }
+
+  .console > * {
+    padding-inline: 12px;
+  }
+
+  .console > .faderBay {
+    padding-inline: 6px;
+  }
+}
+
+/* Phones and tablets: the desk scrolls under the glass. Prompt and knobs first, then faders and meters. */
+/* Short laptops: a long message must not push the buttons off the desk. */
+@media (max-height: 740px) {
+  .console > * {
+    padding-block: 12px 22px;
+  }
+
+  .talk {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 1100px), (max-height: 560px) {
+  .desk {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mustard) transparent;
+  }
+
+  .desk::after {
+    display: none;
+  }
+
+  .console {
+    height: auto;
+    min-height: 100%;
+    grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+    grid-template-rows: auto;
+    border-width: 0;
+  }
+
+  .console > * {
+    padding: 14px 14px 18px;
+  }
+
+  .console > .faderBay,
+  .console > .machine {
+    border-top: 3px solid rgba(31, 20, 16, 0.55);
+  }
+
+  .console > .faderBay {
+    border-left: 0;
+  }
+
+  .song {
+    overflow: visible;
+  }
+
+  .faders {
+    height: 220px;
+  }
+
+  .track {
+    width: 40px; /* a thumb's worth */
+  }
+
+  .meters {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-height: 560px) and (min-width: 600px) {
+  .console > * {
+    padding-block: 9px 14px;
+  }
+
+  .talk {
+    gap: 6px;
+  }
+}
+
+/* Upright phones: one column. (A phone with its keyboard open is short, but no wider for it.) */
+@media (max-width: 599px), (max-width: 700px) and (min-height: 561px) {
+  .console {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .console > * + * {
+    border-left: 0;
+    border-top: 3px solid rgba(31, 20, 16, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cap {
+    transition: none;
+  }
+}

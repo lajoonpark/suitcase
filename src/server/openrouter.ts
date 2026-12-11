@@ -1,9 +1,17 @@
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 
-/** Used when SUITCASE_MODEL is unset; replaced by the benchmark winner. */
-export const DEFAULT_MODEL = "google/gemini-2.5-flash";
+/** Used when SUITCASE_MODEL is unset. Not benchmarked yet (docs/model-benchmark.md). */
+export const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+
+/**
+ * Hosts never to use. Particle AI stops sending text at repeating drum patterns
+ * ("x.x.x.x.") and reports "length" (3 of 3 tries on 2026-12-11; other hosts 0 of 13).
+ */
+const BROKEN_HOSTS = ["particle-ai"];
+/** Far more than a few bars need: a runaway answer stops here. */
+const MAX_TOKENS = 3000;
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -34,7 +42,7 @@ export interface StreamCompletionOptions {
 }
 
 interface Chunk {
-  choices?: { delta?: { content?: string | null } }[];
+  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
   usage?: { cost?: number; completion_tokens?: number };
   error?: { code?: number; message?: string };
 }
@@ -53,8 +61,10 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
       messages: opts.messages,
       stream: true,
       temperature: 0.8,
-      max_tokens: 6000,
-      provider: { sort: "throughput" },
+      max_tokens: MAX_TOKENS,
+      // Thinking first would delay the music and eat into max_tokens.
+      reasoning: { effort: "none" },
+      provider: { sort: "throughput", ignore: BROKEN_HOSTS },
       usage: { include: true },
     }),
     signal: opts.signal,
@@ -65,6 +75,7 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
   }
 
   let controllerRef: TransformStreamDefaultController<string>;
+  let cutOff = false;
   const parser = createParser({
     onEvent(event: EventSourceMessage) {
       if (event.data === "[DONE]") return;
@@ -80,6 +91,7 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
       }
       const text = chunk.choices?.[0]?.delta?.content;
       if (text) controllerRef.enqueue(text);
+      if (chunk.choices?.[0]?.finish_reason === "length") cutOff = true;
       if (chunk.usage && opts.onUsage) {
         opts.onUsage({ costUsd: chunk.usage.cost ?? 0, completionTokens: chunk.usage.completion_tokens ?? 0 });
       }
@@ -93,6 +105,10 @@ export async function streamCompletion(opts: StreamCompletionOptions): Promise<R
       },
       transform(text) {
         parser.feed(text);
+      },
+      flush(controller) {
+        // Wait for the end: the usage arrives after the finish reason.
+        if (cutOff) controller.error(new UpstreamError(502, "The answer was cut off"));
       },
     }),
   );

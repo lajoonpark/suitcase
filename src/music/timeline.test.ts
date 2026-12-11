@@ -66,6 +66,16 @@ describe("Timeline", () => {
     expect(tl.window(12, 16).map((e) => `${e.instrument}${e.midi}`).sort()).toEqual(["guitar53", "piano69"]);
   });
 
+  it("clears the instruments the finished bars leave out, and only in those bars", () => {
+    tl.add([ev("guitar", 57, 8, 4), ev("piano", 69, 8), ev("guitar", 57, 12, 4), ev("piano", 69, 12), ev("piano", 69, 16)]);
+    const s = tl.beginRewrite(3);
+    s.add([ev("guitar", 53, 8, 4), ev("guitar", 53, 12, 4)]);
+    s.commit(3);
+    const heard = (bar: number) => tl.window((bar - 1) * 4, bar * 4).map((e) => `${e.instrument}${e.midi}`).sort();
+    expect([3, 4, 5].map(heard)).toEqual([["guitar53"], ["guitar53", "piano69"], ["piano69"]]);
+    expect(tl.fading.map((f) => f.event.instrument)).toContain("piano");
+  });
+
   it("ignores rewrite events before fromBar and keeps identical notes without fading them", () => {
     tl.add([ev("piano", 60, 0), ev("piano", 60, 8)]);
     const s = tl.beginRewrite(3);

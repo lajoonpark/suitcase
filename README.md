@@ -2,7 +2,11 @@
 
 *a band in your suitcase*
 
-Type a feeling ("a sad, lonely melody that will make me sad"). An AI band composes it live: drums, guitar chords, bass and a piano melody fall onto a keyboard and play as they land, while the model is still writing. It also builds knobs made for your prompt, like "loneliness" or "let it resolve hopefully". Turning one changes the sound instantly, and letting go has the AI rewrite the bars that are coming up. When it sounds right, export a MIDI file and drop it into Suno to turn the sketch into a full song.
+Type a feeling ("a sad, lonely melody that will make me sad"). An AI band makes it up as it plays: drums, guitar chords, bass and a piano melody fly out of the instruments, land on the glass and sound when they reach the keyboard. It also builds knobs made for your prompt, like "loneliness" or "let it resolve hopefully". Turn one, or tell the band "now make it hopeful", and the bars that haven't been played yet follow. The song goes on until you end it. Then export a MIDI file and drop it into Suno to turn the sketch into a full song.
+
+**It really is live.** The song is not written first and played back. The AI writes two to four bars at a time, and the next ones are only asked for when the band is a few seconds away from needing them. The paper tape at the top prints the AI's own OpenUI Lang, character for character, as it streams in. See `check()` and `write()` in [`src/song/session.ts`](src/song/session.ts).
+
+**You're in the studio with them.** You sit at the mixing desk and look through the glass at the band. Strings shake, drums jump and piano keys go down on the notes you hear, and the desk's needles follow each instrument. The light follows the song: warm lamps for most songs, blue moonlight for minor ones, more fog as you add space. It works on phones and from the keyboard.
 
 Built for OpenUI's **Burn the Chat** buildathon (Application track). The model answers in [OpenUI Lang](https://openui.com/docs/openui-lang): the song header and knobs are visible OpenUI components, and every note is an OpenUI component that draws nothing and lands on a shared timeline instead.
 
@@ -25,8 +29,10 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
 - `src/music`: pitch maths, expanding chords and drum patterns into events, and the `Timeline` (seamless per-bar rewrites, hold-filler when the AI falls behind).
 - `src/audio`: the Tone.js engine. Audio and drawing read the same Transport clock, so notes land exactly when they sound.
 - `src/view`: the canvas stage (61-key keyboard C2 to C7, plus drum pads).
-- `src/levers`: knobs map onto tempo, loudness, brightness, space, swing and density without the AI.
-- `src/song`: the session that runs compose, rewrite and "keep going".
+- `src/room`: the band behind the glass. Every moving part is worked out from the same timeline the audio plays.
+- `src/desk`: the mixing desk, with its faders, needles and tape reels.
+- `src/levers`: knobs and the six faders on the desk set tempo, loudness, brightness, space, swing and density without the AI.
+- `src/song`: the session. It opens a song, writes the next bars just before they are needed, and follows knobs and directions.
 - `src/server`: OpenRouter streaming and the free-tier quota.
 
 ## Run it
@@ -44,7 +50,7 @@ npm run dev
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Free-tier counters. Without them the free tier is unlimited in development and closed in production. |
 | `FREE_TIER_DAILY_USD` | Global daily spend cap for the free tier (default 5). |
 
-Free tier: 3 songs and 15 knob rewrites per visitor per day ("keep going" counts as a rewrite). After that, visitors paste their own OpenRouter key. It stays in their browser and is sent per request, never stored or logged on the server.
+Free tier: 3 songs and 120 sections (the 2 to 4 bars written at a time) per visitor per day, under a daily spend cap for everyone. After that, visitors paste their own OpenRouter key. It stays in their browser and is sent per request, never stored or logged on the server.
 
 ## Scripts
 
@@ -52,10 +58,11 @@ Free tier: 3 songs and 15 knob rewrites per visitor per day ("keep going" counts
 - `npm run build`: production build.
 - `npm run gen:spec`: regenerate `src/lang/openui.spec.json` after changing the component library.
 - `npx tsx scripts/bench-models.ts <model...>`: compare OpenRouter models on speed and OpenUI Lang quality (see `docs/model-benchmark.md`).
+- `npx tsx scripts/bench-live.ts [model]`: check that a model writes sections faster than the band plays them.
 
 ## Export to Suno
 
-"Export for Suno" downloads one `.mid` file with a track per instrument (drums on channel 10). Tempo and loudness follow the knobs. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
+"Export for Suno" downloads one `.mid` file with a track per instrument (drums on channel 10). Tempo, loudness, density and swing are as you left them on the desk. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
 
 ## Credits
 

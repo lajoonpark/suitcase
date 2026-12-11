@@ -1,5 +1,8 @@
 import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { useContext } from "react";
 import { z } from "zod/v4";
+import { useDeskMix } from "@/levers/trimStore";
+import { liveHeader, SongHeaderContext } from "@/song/liveHeader";
 import { KnobControl, ToggleControl } from "./controls";
 
 // Zod key order is the positional argument order in OpenUI Lang.
@@ -86,6 +89,14 @@ export const Note = defineComponent({
   component: () => null,
 });
 
+/** Key, tempo and length. Once the band plays, tempo and length are the live ones. */
+function SongMeta({ musicKey, scale, bpm }: { musicKey: string; scale: string; bpm: number }) {
+  const mix = useDeskMix();
+  const header = useContext(SongHeaderContext);
+  const live = header && liveHeader(header, mix);
+  return <p className="song-meta">{`${musicKey} ${scale}, ${live ? `${live.bpm} BPM, ${live.bars} bars` : `${bpm} BPM`}`}</p>;
+}
+
 export const Song = defineComponent({
   name: "Song",
   description: "The whole song: header, the listener's controls, then every musical part.",
@@ -94,7 +105,7 @@ export const Song = defineComponent({
     bpm: z.number().describe("Tempo in beats per minute"),
     key: z.string().describe('Tonic, e.g. "A", "F#"'),
     scale: z.string().describe('"major", "minor", "dorian", ...'),
-    bars: z.number().describe("Song length in bars (default 8)"),
+    bars: z.number().describe("How many bars this answer holds"),
     knobs: z.array(z.union([Knob.ref, Toggle.ref])).describe("2 to 4 controls made for this prompt"),
     parts: z
       .array(z.union([DrumPattern.ref, Chord.ref, Note.ref]))
@@ -104,9 +115,7 @@ export const Song = defineComponent({
     <section className="song-panel" aria-label="Song controls">
       <header className="song-header">
         <h2 className="song-title">{props.title}</h2>
-        <p className="song-meta">
-          {props.key} {props.scale}, {props.bpm} BPM, {props.bars} bars
-        </p>
+        <SongMeta musicKey={props.key} scale={props.scale} bpm={props.bpm} />
       </header>
       <div className="knob-row">{renderNode(props.knobs)}</div>
     </section>
@@ -122,7 +131,7 @@ export const library = createLibrary({
       components: ["Song"],
       notes: [
         "Write root = Song(...) first, with every part inline, one component per line.",
-        "Writing order inside Song: knobs, then DrumPattern, then all Chords, then all bass Notes, then all piano (melody) Notes.",
+        "Writing order inside Song: knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes.",
       ],
     },
     {

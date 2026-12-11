@@ -23,12 +23,11 @@ export function ExportButton({ getFile }: ExportButtonProps) {
   };
   return (
     <div className={styles.export}>
-      <button type="button" className={styles.composeButton} onClick={download}>
+      <button type="button" className={styles.button} onClick={download}>
         Export for Suno
       </button>
       <p className={styles.exportHint}>
-        {saved ? "Saved. " : "Downloads a MIDI file. "}
-        In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
+        {saved ? "Saved. Drop it into Suno: Create → + → MIDI (Pro or Premier)." : "A MIDI file to finish in Suno."}
       </p>
     </div>
   );
