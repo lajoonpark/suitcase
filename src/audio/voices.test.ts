@@ -70,6 +70,12 @@ describe("createRack", () => {
     expect(INSTRUMENTS.map((chair) => fake(r.rack.inputs[chair]).gain.value)).toEqual([1, 1, 1, 0.25]);
   });
 
+  it("starts with a player silent who already sits out", () => {
+    const tone = fakeTone();
+    const made = createRack(tone.module as unknown as ToneModule, context, { ...NEUTRAL_MIX, out: ["bass"] });
+    expect(fake(made.inputs.bass).options.gain).toBe(0);
+  });
+
   it("leaves the drums more of their treble than the rest: cymbals have nothing else", () => {
     const filters = rack().nodes.filter((n) => n.kind === "Filter").map((n) => n.options.frequency as number);
     expect(filters).toHaveLength(2);

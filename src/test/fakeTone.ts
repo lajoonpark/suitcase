@@ -10,6 +10,8 @@ export interface FakeNode {
   played: unknown[][];
   releases: number;
   gain: { value: number };
+  /** What it plays into. */
+  into?: FakeNode;
   /** Set to have the next triggers throw, as Tone does for a start time it can't use. */
   refuses?: boolean;
 }
@@ -32,6 +34,7 @@ export function fakeTone() {
       options: Record<string, unknown>;
       played: unknown[][] = [];
       releases = 0;
+      into?: FakeNode;
       refuses?: boolean;
       volume = { value: 0, rampTo() {} };
       frequency = { value: 0, rampTo() {} };
@@ -48,7 +51,10 @@ export function fakeTone() {
         nodes.push(this);
       }
       chain = () => this;
-      connect = () => this;
+      connect = (next: FakeNode) => {
+        this.into = next;
+        return this;
+      };
       start = () => this;
       stop = () => this;
       releaseAll = () => void this.releases++;

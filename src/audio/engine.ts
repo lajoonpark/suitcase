@@ -120,10 +120,8 @@ export class AudioEngine implements PlaybackEngine {
   }
 
   setMix(m: MixState): void {
-    const leaving = m.out.filter((chair) => !this.mix.out.includes(chair));
     this.mix = m;
     if (!this.tone || !this.rack) return;
-    for (const [sound, voice] of this.voices) if (leaving.includes(chairOf(sound))) voice.releaseAll();
     this.rack.setMix(m, 0.15);
     // Only when it changes: Tone can't ramp from a tempo to itself, and drops clock ticks trying.
     const tempo = this.header ? this.header.bpm * m.tempoScale : this.tempo;
@@ -217,16 +215,17 @@ export class AudioEngine implements PlaybackEngine {
     const bpm = transport.bpm.getValueAtTime(time);
     const secPerBeat = 60 / bpm;
     const horizon = beat + HORIZON_SEC / secPerBeat;
+    const everyone: MixState = { ...this.mix, out: [] }; // who sits out is silenced by the rack
 
     for (const e of selectDue(timeline.window(beat, horizon), beat, horizon, this.scheduled)) {
       this.scheduled.add(e.id);
-      const played = performed(e, this.mix);
+      const played = performed(e, everyone);
       if (played) this.sound(played, time + Math.max(0, played.startBeat - beat) * secPerBeat, e.lengthBeats * secPerBeat);
     }
     // Notes that arrived just after their start still play for what remains.
     for (const e of selectLate(timeline.window(beat - LATE_LOOKBACK_BEATS, beat), beat, this.scheduled)) {
       this.scheduled.add(e.id);
-      if (performed(e, this.mix)) this.sound(e, time, (e.startBeat + e.lengthBeats - beat) * secPerBeat);
+      if (performed(e, everyone)) this.sound(e, time, (e.startBeat + e.lengthBeats - beat) * secPerBeat);
     }
 
     const streaming = timeline.completeThroughBar !== Infinity;

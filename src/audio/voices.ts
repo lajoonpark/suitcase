@@ -23,8 +23,8 @@ export interface Rack {
 
 /** Cymbals are all treble: where the others are softened, they would be gone. */
 const drumFilterHz = (filterHz: number) => Math.min(20000, filterHz * 4);
-/** Half the volume sounds about half as loud. */
-const gainOf = (volume: number) => volume ** 2;
+/** Half the volume sounds about half as loud. A player who sits out plays on, unheard, so they can come back mid-note. */
+const gainOf = (mix: MixState, chair: Instrument) => (mix.out.includes(chair) ? 0 : mix.volumes[chair] ** 2);
 
 /** Sound up to here passes as it is; above it, it is bent towards 1. */
 const BEND = 0.7;
@@ -47,7 +47,7 @@ export function createRack(tone: ToneModule, context: BaseContext, mix: MixState
   const filter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 });
   filter.chain(reverb, volume, limiter, intoBend, bend, context.destination);
   const drumFilter = new tone.Filter({ context, type: "lowpass", frequency: drumFilterHz(mix.filterHz), rolloff: -12 }).connect(reverb);
-  const channel = (chair: Instrument, next: ToneAudioNode) => new tone.Gain({ context, gain: gainOf(mix.volumes[chair]) }).connect(next);
+  const channel = (chair: Instrument, next: ToneAudioNode) => new tone.Gain({ context, gain: gainOf(mix, chair) }).connect(next);
   const inputs = { piano: channel("piano", filter), guitar: channel("guitar", filter), bass: channel("bass", filter), drums: channel("drums", drumFilter) };
   return {
     inputs,
@@ -55,7 +55,7 @@ export function createRack(tone: ToneModule, context: BaseContext, mix: MixState
     setMix(m, rampSec) {
       filter.frequency.rampTo(m.filterHz, rampSec);
       drumFilter.frequency.rampTo(drumFilterHz(m.filterHz), rampSec);
-      for (const chair of INSTRUMENTS) inputs[chair].gain.rampTo(gainOf(m.volumes[chair]), rampSec);
+      for (const chair of INSTRUMENTS) inputs[chair].gain.rampTo(gainOf(m, chair), rampSec);
       reverb.wet.rampTo(m.reverbWet, rampSec);
       volume.volume.rampTo(m.gainDb, rampSec);
     },

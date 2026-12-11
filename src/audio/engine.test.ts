@@ -199,18 +199,17 @@ describe("AudioEngine's band", () => {
     expect(s.heard("piano")).toBe(1);
   });
 
-  it("silences a player who sits out, also for notes that come in late, and lets them back in", async () => {
+  it("silences a player who sits out mid-note, and has them heard again mid-note: they play on, unheard", async () => {
     const s = await playing([ev("guitar", 60, 0, 4), ev("guitar", 60, 4, 4), ev("guitar", 60, 8, 4)]);
+    const level = (folder: string) => s.sampler(folder)!.into!.gain.value;
     s.tick(0);
-    expect(s.heard("guitar")).toBe(1);
     s.engine.setMix({ ...NEUTRAL_MIX, out: ["guitar"] });
-    expect(s.sampler("guitar")!.releases).toBe(1);
+    expect([level("guitar"), level("piano")]).toEqual([0, 1]);
     s.tick(4);
     s.timeline.add([ev("guitar", 64, 4.1, 3)]);
     s.tick(5);
-    expect(s.heard("guitar")).toBe(1);
     s.engine.setMix({ ...NEUTRAL_MIX, out: [] });
-    s.tick(8);
-    expect(s.heard("guitar")).toBe(2);
+    expect(level("guitar")).toBe(1);
+    expect(s.heard("guitar")).toBe(3); // nothing was skipped, so the note they come back on is sounding
   });
 });
