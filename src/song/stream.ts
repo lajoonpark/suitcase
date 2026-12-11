@@ -5,7 +5,6 @@ export class ComposeError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly kind?: string,
   ) {
     super(message);
     this.name = "ComposeError";
@@ -27,8 +26,8 @@ export async function* composeStream(req: ComposeRequest, signal: AbortSignal): 
     throw new ComposeError(0, "network", "Could not reach the server.");
   }
   if (!res.ok || !res.body) {
-    const data = (await res.json().catch(() => ({}))) as { code?: string; message?: string; kind?: string };
-    throw new ComposeError(res.status, data.code ?? "upstream", data.message ?? "Something went wrong.", data.kind);
+    const data = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+    throw new ComposeError(res.status, data.code ?? "upstream", data.message ?? "Something went wrong.");
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   try {

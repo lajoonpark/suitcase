@@ -18,13 +18,11 @@ import { Players } from "@/room/Players";
 import { Room } from "@/room/Room";
 import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
-import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
-import type { SessionError } from "@/song/session";
+import { composeStream } from "@/song/stream";
 import { useShelf } from "@/tape/shelf";
 import { handOver, ShareError, shareTape } from "@/tape/share";
 import { fingerprint, MAX_PROGRAM_CHARS, newTapeId, tapeTitle, type SharedTape } from "@/tape/tape";
 import { Stage } from "@/view/Stage";
-import { ByokDialog } from "./ByokDialog";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Shelf } from "./Shelf";
@@ -48,9 +46,7 @@ function statusText(session: SongSession, ended: boolean, replaying: boolean): s
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
   if (session.state === "error") return session.error?.message ?? "Something went wrong.";
   if (session.notice) {
-    // The key dialog says the rest, so keep those short.
-    const carriesOn = !ended && !NEEDS_KEY_CODES.has(session.notice.code);
-    if (!carriesOn) return session.notice.message;
+    if (ended) return session.notice.message;
     return `${session.notice.message} ${session.live ? "The current take keeps playing." : "The band plays out what it has."}`;
   }
   if (session.state !== "playing") return "";
@@ -73,8 +69,6 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
   /** The song that was put on again. Clears itself the same way. */
   const [replayedSong, setReplayedSong] = useState<SongHeader | null>(null);
-  const [dismissed, setDismissed] = useState<SessionError | null>(null);
-  const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [takeHomeOpen, setTakeHomeOpen] = useState(false);
   const [sharedDamaged, setSharedDamaged] = useState(false);
@@ -85,7 +79,7 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const { timeline, engine, session } = useMemo(() => {
     const timeline = new Timeline();
     const engine = new AudioEngine();
-    const session = new SongSession({ timeline, engine, compose: composeWithKey });
+    const session = new SongSession({ timeline, engine, compose: composeStream });
     return { timeline, engine, session };
   }, []);
   useSyncExternalStore(session.subscribe, session.getVersion, () => 0);
@@ -202,24 +196,6 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const keepGoing = () => {
     void engine.start();
     session.continue();
-  };
-
-  // Open the key dialog when the free tier says no or a key was rejected.
-  const problem = session.state === "error" ? session.error : session.notice;
-  const needsKey = !!problem && NEEDS_KEY_CODES.has(problem.code) && dismissed !== problem;
-  const keyDialogOpen = needsKey || manualKeyDialog;
-
-  const closeKeyDialog = () => {
-    setManualKeyDialog(false);
-    if (problem) setDismissed(problem);
-    session.letGo();
-  };
-
-  const keySaved = () => {
-    const refused = session.retryPrompt;
-    closeKeyDialog();
-    if (refused) compose(refused);
-    else if (session.notice) keepGoing();
   };
 
   const takeHome = () => {
@@ -375,9 +351,6 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
                 <p className={styles.exportHint}>A link, audio, or MIDI.</p>
               </div>
             )}
-            <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
-              Your key
-            </button>
           </>
         }
       />
@@ -394,13 +367,6 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
           onMidi={takeMidi}
         />
       )}
-      <ByokDialog
-        open={keyDialogOpen}
-        reason={needsKey && problem?.code !== "bad_key" ? problem!.message : null}
-        badKey={needsKey && problem?.code === "bad_key"}
-        onClose={closeKeyDialog}
-        onSaved={keySaved}
-      />
     </div>
   );
 }

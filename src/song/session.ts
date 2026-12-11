@@ -32,7 +32,7 @@ const STALL_MS = 8000;
 const ENDING_BARS = 2;
 
 /** Failures that asking again won't fix. */
-const REFUSALS = new Set(["quota", "free_tier_closed", "bad_key", "no_credits", "bad_request"]);
+const REFUSALS = new Set(["quota", "closed", "bad_request"]);
 
 /** What the session needs from the audio engine (AudioEngine implements it). */
 export interface PlaybackEngine {
@@ -52,7 +52,6 @@ export interface SessionError {
   status: number;
   code: string;
   message: string;
-  kind?: string;
 }
 
 export type SessionState = "idle" | "streaming" | "playing" | "error";
@@ -92,7 +91,6 @@ function toSessionError(err: unknown): SessionError {
     status: typeof e.status === "number" ? e.status : 0,
     code: e.code,
     message: typeof e.message === "string" ? e.message : "Something went wrong.",
-    kind: typeof e.kind === "string" ? e.kind : undefined,
   };
 }
 
@@ -160,8 +158,6 @@ export class SongSession {
   version = 0;
   /** A request failed but the current song keeps playing. */
   notice?: SessionError;
-  /** The prompt of a compose that failed, to retry after a key is added. */
-  retryPrompt: string | null = null;
   /** The song goes on: more bars will be written when they are needed. */
   live = false;
   /** The listener has ended the song: it closes with the ending. */
@@ -248,7 +244,6 @@ export class SongSession {
       this.adoptedDirection = 0;
       this.source = "";
       this.header = null;
-      this.retryPrompt = null;
       this.live = false;
       this.ending = false;
       this.tapeId = newTapeId();
@@ -314,7 +309,6 @@ export class SongSession {
       this.state = this.header && playing ? "playing" : "error";
       if (this.state === "error") {
         this.error = { status: 0, code: "empty", message: "The model did not write a song. Try again." };
-        this.retryPrompt = prompt;
       } else {
         this.goLive();
       }
@@ -335,7 +329,6 @@ export class SongSession {
         this.state = "error";
         this.error = error;
       }
-      if (!started || !playing) this.retryPrompt = prompt;
     } finally {
       if (this.composeAbort === controller) this.composeAbort = null;
       if (!controller.signal.aborted) this.changed();
@@ -362,7 +355,6 @@ export class SongSession {
     this.state = "playing";
     this.error = undefined;
     this.notice = undefined;
-    this.retryPrompt = null;
     this.prompt = tape.prompt;
     this.direction = tape.direction;
     this.earlier = [];
@@ -479,11 +471,6 @@ export class SongSession {
     this.resumeAtBar = engine.isPlaying() ? null : this.header.bars + 1;
     this.goLive();
     this.changed();
-  }
-
-  /** The listener waved away a refused song: what plays now is their song again. */
-  letGo(): void {
-    if (this.state !== "error") this.retryPrompt = null;
   }
 
   /** The page is going away: nothing more is written. */
@@ -702,7 +689,6 @@ export class SongSession {
       this.tries++;
       if (REFUSALS.has(error.code) || this.tries >= MAX_TRIES) {
         this.notice = error;
-        this.retryPrompt = null; // a key now takes this song further, not one refused before it
         this.finish();
       }
     }
