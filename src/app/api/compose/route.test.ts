@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeRedis } from "@/test/fakeRedis";
 
-const { redis, streamCompletion } = vi.hoisted(() => ({
+const { redis, streamCompletion, nebiusCompletion } = vi.hoisted(() => ({
   redis: { current: null as unknown },
   streamCompletion: vi.fn(),
+  nebiusCompletion: vi.fn(),
 }));
 
 vi.mock("@upstash/redis", () => ({ Redis: { fromEnv: () => redis.current } }));
@@ -12,8 +13,13 @@ vi.mock("@/server/openrouter", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/openrouter")>()),
   streamCompletion,
 }));
+vi.mock("@/server/nebius", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/nebius")>()),
+  streamCompletion: nebiusCompletion,
+}));
 
-import { UpstreamError } from "@/server/openrouter";
+import { NEBIUS_DEFAULT_MODEL } from "@/server/nebius";
+import { DEFAULT_MODEL, UpstreamError } from "@/server/openrouter";
 import { addSpend, todayKey, TYPICAL_COST_USD } from "@/server/quota";
 import { POST } from "./route";
 
@@ -47,6 +53,8 @@ describe("POST /api/compose", () => {
     vi.stubEnv("FREE_TIER_DAILY_USD", "5");
     streamCompletion.mockReset();
     streamCompletion.mockImplementation(async () => textStream("root = "));
+    nebiusCompletion.mockReset();
+    nebiusCompletion.mockImplementation(async () => textStream("root = "));
   });
 
   afterEach(() => {
@@ -131,6 +139,81 @@ describe("POST /api/compose", () => {
     const res = await POST(request({ mode: "new", prompt: "sad" }));
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ code: "upstream" });
+  });
+
+  describe("with a Nebius key", () => {
+    beforeEach(() => vi.stubEnv("NEBIUS_API_KEY", "nebius-key"));
+
+    it("asks Nebius first, with its own key and model", async () => {
+      const res = await POST(request({ mode: "new", prompt: "sad" }));
+      expect(await res.text()).toBe("root = ");
+      expect(nebiusCompletion.mock.calls[0][0]).toMatchObject({ apiKey: "nebius-key", model: NEBIUS_DEFAULT_MODEL });
+      expect(streamCompletion).not.toHaveBeenCalled();
+    });
+
+    it("uses NEBIUS_MODEL when it is set", async () => {
+      vi.stubEnv("NEBIUS_MODEL", "zai-org/GLM-5.3-Flash");
+      await (await POST(request({ mode: "new", prompt: "sad" }))).text();
+      expect(nebiusCompletion.mock.calls[0][0].model).toBe("zai-org/GLM-5.3-Flash");
+    });
+
+    it.each([500, 429, 402])("falls back to OpenRouter when Nebius answers %i", async (status) => {
+      nebiusCompletion.mockRejectedValue(new UpstreamError(status, `Nebius responded ${status}`));
+      const res = await POST(request({ mode: "new", prompt: "sad" }));
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("root = ");
+      expect(streamCompletion.mock.calls[0][0]).toMatchObject({ apiKey: "server-key", model: DEFAULT_MODEL });
+    });
+
+    it("logs which host failed, by status only and never with the key", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      nebiusCompletion.mockRejectedValue(new UpstreamError(400, "Nebius responded 400"));
+      await (await POST(request({ mode: "new", prompt: "sad" }))).text();
+      expect(warn).toHaveBeenCalledWith("[compose] Nebius failed: 400");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("nebius-key");
+    });
+
+    it("falls back to OpenRouter when Nebius can't be reached", async () => {
+      nebiusCompletion.mockRejectedValue(new TypeError("fetch failed"));
+      const res = await POST(request({ mode: "new", prompt: "sad" }));
+      expect(res.status).toBe(200);
+      expect(streamCompletion).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't ask OpenRouter for a visitor who has left", async () => {
+      const controller = new AbortController();
+      nebiusCompletion.mockImplementation(async () => {
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      });
+      const req = new Request(request({ mode: "new", prompt: "sad" }), { signal: controller.signal });
+      await POST(req);
+      expect(streamCompletion).not.toHaveBeenCalled();
+    });
+
+    it("answers 502 when both are down, and counts nothing spent", async () => {
+      nebiusCompletion.mockRejectedValue(new UpstreamError(503, "Nebius responded 503"));
+      streamCompletion.mockRejectedValue(new UpstreamError(503, "OpenRouter responded 503"));
+      const res = await POST(request({ mode: "new", prompt: "sad" }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toMatchObject({ code: "upstream" });
+      await vi.waitFor(async () => expect(Number(await fake.get(`spend:${todayKey()}`))).toBeCloseTo(0));
+    });
+
+    it("works with Nebius alone", async () => {
+      vi.stubEnv("OPENROUTER_API_KEY", "");
+      nebiusCompletion.mockRejectedValue(new UpstreamError(503, "Nebius responded 503"));
+      const res = await POST(request({ mode: "new", prompt: "sad" }));
+      expect(res.status).toBe(502);
+      expect(streamCompletion).not.toHaveBeenCalled();
+    });
+  });
+
+  it("closes without any key", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const res = await POST(request({ mode: "new", prompt: "sad" }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "closed" });
   });
 
   it("rejects an over-long prompt", async () => {

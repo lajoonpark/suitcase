@@ -1,6 +1,8 @@
 import { buildMessages, composeRequestSchema } from "@/lang/prompt";
 import { readBody } from "@/server/body";
-import { DEFAULT_MODEL, streamCompletion, UpstreamError, type Usage } from "@/server/openrouter";
+import { UpstreamError, type StreamCompletionOptions, type Usage } from "@/server/llm";
+import * as nebius from "@/server/nebius";
+import * as openrouter from "@/server/openrouter";
 import { fromElsewhere } from "@/server/origin";
 import {
   addSpend,
@@ -52,6 +54,26 @@ async function gateFor(req: Request, setCookie?: string): Promise<Gate> {
   return { ok: true, settle: (costUsd) => void addSpend(redis, today, costUsd - TYPICAL_COST_USD).catch(() => undefined) };
 }
 
+interface Host {
+  name: string;
+  apiKey: string;
+  model: string;
+  stream: (opts: StreamCompletionOptions) => Promise<ReadableStream<string>>;
+}
+
+/** Nebius first, OpenRouter if Nebius turns the request down: each only when its key is set. */
+function hosts(): Host[] {
+  const list: Host[] = [];
+  const { NEBIUS_API_KEY, NEBIUS_MODEL, OPENROUTER_API_KEY, SUITCASE_MODEL } = process.env;
+  if (NEBIUS_API_KEY) {
+    list.push({ name: "Nebius", apiKey: NEBIUS_API_KEY, model: NEBIUS_MODEL || nebius.NEBIUS_DEFAULT_MODEL, stream: nebius.streamCompletion });
+  }
+  if (OPENROUTER_API_KEY) {
+    list.push({ name: "OpenRouter", apiKey: OPENROUTER_API_KEY, model: SUITCASE_MODEL || openrouter.DEFAULT_MODEL, stream: openrouter.streamCompletion });
+  }
+  return list;
+}
+
 /** Development only: print what the model wrote, to see why a song came out wrong. */
 function printed(stream: ReadableStream<string>, mode: string): ReadableStream<string> {
   let text = "";
@@ -87,23 +109,34 @@ export async function POST(req: Request): Promise<Response> {
   if (!gate.ok) return gate.response;
   const { settle } = gate;
 
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return json(503, CLOSED, setCookie);
+  const upstream = hosts();
+  if (upstream.length === 0) return json(503, CLOSED, setCookie);
 
-  let stream: ReadableStream<string>;
-  try {
-    stream = await streamCompletion({
-      apiKey,
-      model: process.env.SUITCASE_MODEL || DEFAULT_MODEL,
-      messages: buildMessages(request),
-      signal: req.signal,
-      onUsage: (u: Usage) => settle?.(u.costUsd),
-    });
-  } catch (err) {
-    const status = err instanceof UpstreamError ? err.status : 0;
-    if (status) settle?.(0); // turned down before it began: nothing was spent
-    // The key is out of credits: no more music today.
-    if (status === 402) return json(503, CLOSED, setCookie);
+  let stream: ReadableStream<string> | undefined;
+  let lastErr: unknown;
+  let turnedDown = true; // every host said no before it began: nothing was spent
+  for (const host of upstream) {
+    try {
+      stream = await host.stream({
+        apiKey: host.apiKey,
+        model: host.model,
+        messages: buildMessages(request),
+        signal: req.signal,
+        onUsage: (u: Usage) => settle?.(u.costUsd),
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof UpstreamError)) turnedDown = false;
+      // Only the status or the error's kind: a message from fetch could carry request details.
+      console.warn(`[compose] ${host.name} failed: ${err instanceof UpstreamError ? err.status : (err as Error)?.name}`);
+      if (req.signal.aborted) break; // the visitor left: don't ask the next host
+    }
+  }
+  if (!stream) {
+    if (turnedDown) settle?.(0);
+    // The last key is out of credits: no more music today.
+    if (lastErr instanceof UpstreamError && lastErr.status === 402) return json(503, CLOSED, setCookie);
     return json(502, { code: "upstream", message: "The music model is unavailable right now." }, setCookie);
   }
 

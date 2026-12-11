@@ -1,7 +1,7 @@
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import { z } from "zod/v4";
 import { chairOf, CHAIR_NAMES, SOUND_NAMES } from "@/band/sounds";
-import type { ChatMessage } from "@/server/openrouter";
+import type { ChatMessage } from "@/server/llm";
 import { planFor } from "./form";
 import spec from "./openui.spec.json";
 
