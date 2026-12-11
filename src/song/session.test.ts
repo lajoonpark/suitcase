@@ -517,6 +517,37 @@ describe("steering", () => {
     expect([1, 2, 3, 4].map((bar) => b.piano(bar)[0])).toEqual([69, 76, 76, 76]);
   });
 
+  it("is heeding a direction until its bars come back, then counts it heard once", async () => {
+    const b = await playing();
+    let finish!: () => void;
+    b.state.hold = new Promise((r) => (finish = r));
+    expect(b.session.heeding).toBe(false);
+    b.session.steer("now make it hopeful");
+    expect(b.session.heeding).toBe(true);
+    await b.settle();
+    expect(b.session.heeding).toBe(true);
+    expect(b.session.heard).toBe(0);
+    b.state.hold = null;
+    finish();
+    await b.settle();
+    expect(b.session.heeding).toBe(false);
+    expect(b.session.heard).toBe(1);
+
+    // Later sections that follow the same direction are not heard again
+    await b.playTo((b.session.header!.bars - 1) * 4 + 2);
+    expect(b.session.heard).toBe(1);
+  });
+
+  it("stops heeding without hearing when the band can't answer", async () => {
+    const b = await playing();
+    b.replies.push(refusal("quota"));
+    b.session.steer("now make it hopeful");
+    await b.settle();
+    expect(b.session.heeding).toBe(false);
+    expect(b.session.heard).toBe(0);
+    expect(b.session.notice).toMatchObject({ code: "quota" });
+  });
+
   it("keeps following the direction in the sections after it", async () => {
     const b = await playing();
     b.session.steer("now make it hopeful");
@@ -896,14 +927,18 @@ describe("the desk grows", () => {
       `${barLines(req.fromBar!).join(",\n")}\n])\n`,
     ]);
     b.session.steer("make it rain");
+    expect(b.session.heeding).toBe(true);
     await b.settle();
-    // Adopted before finishing or notes arrive
+    // Adopted before finishing or notes arrive, and that is the band having heard
     expect(useKnobStore.getState().knobs.map((k) => k.label)).toContain("rain");
+    expect(b.session.heeding).toBe(false);
+    expect(b.session.heard).toBe(1);
     expect(b.session.source).toContain('Knob("rain", "rain:+,brightness:-", 60)');
     expect(b.session.newControls).toEqual(["rain"]);
     expect(b.calls.at(-1)!.req.fresh).toBe(true);
     finish();
     await b.settle();
+    expect(b.session.heard).toBe(1);
 
     // No extra request follows from the new knob's starting value
     const askedAfter = b.calls.length;

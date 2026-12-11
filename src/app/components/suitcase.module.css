@@ -2,6 +2,7 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow: clip; /* a thud shakes the studio, not the page */
   background: var(--walnut);
 }
 
@@ -171,6 +172,32 @@
   flex: 1;
   min-height: 0;
   container-type: size;
+}
+
+/* While the band talks a request over, the room dims and the talkback lamp glows round the glass. */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(31, 20, 16, 0.28);
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 198, 92, 0.55),
+    inset 0 0 60px 6px rgba(224, 162, 58, 0.45);
+  opacity: 0;
+  transition: opacity 260ms ease-out;
+}
+
+.glass[data-thinking]::after {
+  opacity: 1;
+  animation: talking-it-over 1.5s ease-in-out infinite alternate;
+  transition-duration: 400ms;
+}
+
+@keyframes talking-it-over {
+  from {
+    opacity: 0.55;
+  }
 }
 
 .notes {
@@ -444,6 +471,28 @@
 /* What went wrong is always said in full. */
 .promptRow:has(.quietButton) .status[data-error] {
   white-space: normal;
+}
+
+/* The talkback lamp: lit while the band works out what was asked. */
+.status[data-thinking]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  vertical-align: -0.5px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #ffc65c;
+  box-shadow: 0 0 10px rgba(255, 198, 92, 0.8);
+  animation: lamp 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes lamp {
+  from {
+    background: #8a5a22;
+    box-shadow: none;
+  }
 }
 
 .status[data-error] {
@@ -880,5 +929,9 @@
   .exampleNote,
   .ticker {
     transition: none;
+  }
+  .glass[data-thinking]::after,
+  .status[data-thinking]::before {
+    animation: none;
   }
 }

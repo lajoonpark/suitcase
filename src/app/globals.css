@@ -136,6 +136,34 @@ a {
   }
 }
 
+/* A control a direction brought falls onto the desk and lands with a thud (the studio shakes as it hits). */
+.control[data-new] {
+  transform-origin: 50% 100%;
+  animation: drop-in 520ms both;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-110px) rotate(-6deg);
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); /* falling */
+  }
+  12% {
+    opacity: 1;
+  }
+  60% {
+    transform: translateY(0) scale(1.1, 0.84); /* hits */
+    animation-timing-function: ease-out;
+  }
+  78% {
+    transform: translateY(-7px) scale(0.97, 1.04);
+    animation-timing-function: ease-in;
+  }
+  90% {
+    transform: translateY(0) scale(1.02, 0.98);
+  }
+}
+
 .knob {
   width: min(118px, 96%, 12dvh); /* short windows keep room for the names */
   aspect-ratio: 1;
@@ -307,7 +335,8 @@ a {
   .toggle-lever {
     transition: none;
   }
-  .control {
+  .control,
+  .control[data-new] {
     animation: none;
   }
 }
