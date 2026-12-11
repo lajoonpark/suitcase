@@ -28,8 +28,12 @@ export type Lever = "tempo" | "loudness" | "brightness" | "space" | "swing" | "d
 
 export const LEVERS: readonly Lever[] = ["tempo", "loudness", "brightness", "space", "swing", "density"];
 
+export type Texture = "rain" | "crackle";
+
+export const TEXTURES: readonly Texture[] = ["rain", "crackle"];
+
 export interface LeverPull {
-  lever: Lever;
+  lever: Lever | Texture;
   dir: 1 | -1;
 }
 
@@ -56,6 +60,10 @@ export interface MixState {
   /** Players sitting out. */
   out: readonly Instrument[];
   volumes: Volumes;
+  /** 0..1 */
+  rain: number;
+  /** 0..1 */
+  crackle: number;
 }
 
 export function eventId(instrument: Instrument, midi: number, startBeat: number): string {

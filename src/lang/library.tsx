@@ -18,7 +18,7 @@ const knobProps = z.object({
   levers: z
     .string()
     .describe(
-      'Comma-separated lever:direction pairs, e.g. "tempo:-,loudness:-,space:+". Levers: tempo, loudness, brightness, space, swing, density. Direction + or -',
+      'Comma-separated lever:direction pairs, e.g. "tempo:-,loudness:-,space:+". Levers: tempo, loudness, brightness, space, swing, density, rain (rain on the window), crackle (old vinyl). Use rain or crackle only when the feeling really has rain or an old record in it. Direction + or -',
     ),
   value: z.number().optional().describe("Starting position 0..100 (default 50)"),
 });
