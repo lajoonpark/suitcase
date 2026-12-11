@@ -7,6 +7,7 @@ import type { PlaybackEngine } from "@/song/session";
 import { renderPlan, renderSong } from "./render";
 import { loadSamples, needsSamples, type SampleSet, type ToneModule } from "./samples";
 import { barToHold, selectDue, selectLate } from "./schedule";
+import { createTextures, type Textures } from "./textures";
 import { createRack, createVoice, type Rack, type Voice } from "./voices";
 import { encodeWav } from "./wav";
 
@@ -25,6 +26,7 @@ const LATE_LOOKBACK_BEATS = 16;
 export class AudioEngine implements PlaybackEngine {
   private tone: ToneModule | null = null;
   private rack: Rack | null = null;
+  private textures: Textures | null = null;
   /** Every instrument that has been unpacked so far. */
   private voices = new Map<Sound, Voice>();
   private recordings = new Map<Sound, Promise<SampleSet | null>>();
@@ -84,6 +86,7 @@ export class AudioEngine implements PlaybackEngine {
     this.repeatId = null;
     transport.stop();
     transport.cancel();
+    this.textures?.stop();
     for (const voice of this.voices.values()) voice.releaseAll();
   }
 
@@ -132,6 +135,7 @@ export class AudioEngine implements PlaybackEngine {
     this.mix = m;
     if (!this.tone || !this.rack) return;
     this.rack.setMix(m, 0.15);
+    if (this.playing) this.textures?.set({ rain: m.rain, crackle: m.crackle }, 0.15);
     // Only when it changes: Tone can't ramp from a tempo to itself, and drops clock ticks trying.
     const tempo = this.header ? this.header.bpm * m.tempoScale : this.tempo;
     if (Math.abs(tempo - this.tempo) < 0.01) return;
@@ -162,6 +166,7 @@ export class AudioEngine implements PlaybackEngine {
     Tone.getContext().lookAhead = 0.05;
 
     const rack = createRack(Tone, Tone.getContext(), this.mix);
+    this.textures = createTextures(Tone, Tone.getContext(), rack.bus);
     await Promise.all([rack.ready, ...playersOf(DEFAULT_CAST).map((sound) => this.unpack(sound, rack))]);
     for (const sound of playersOf(DEFAULT_CAST)) this.seats[chairOf(sound)] = this.voices.get(sound);
     this.rack = rack;

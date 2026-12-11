@@ -198,7 +198,15 @@ export const Lamplight = memo(function Lamplight() {
   );
 });
 
-/** What falls in through the back window: moonlight after dusk, low sun otherwise. Only their opacity changes. */
+/** Thin pale streaks inside the two panes of the back window, repeated vertically for a seamless loop. */
+const RAIN_STREAKS: [x: number, y: number, len: number][] = [
+  [276, 162, 22], [292, 198, 28], [308, 172, 20], [324, 230, 26],
+  [284, 246, 24], [302, 212, 22], [318, 184, 18], [330, 256, 20],
+  [350, 176, 24], [364, 220, 28], [378, 166, 20], [394, 204, 26],
+  [356, 248, 22], [372, 192, 24], [386, 240, 20], [400, 174, 22],
+];
+
+/** What falls in through the back window: moonlight after dusk, low sun otherwise, and rain on the panes. */
 export const WindowLight = memo(function WindowLight() {
   const panes = ["M266 158H334V278H266Z", "M340 158H406V278H340Z"];
   const shafts = ["M266 158L334 158L622 560L440 560L266 278Z", "M340 158L406 158L838 560L656 560L340 278Z"];
@@ -215,6 +223,24 @@ export const WindowLight = memo(function WindowLight() {
           <path d={[...shafts, ...panes].join("")} fill={`url(#beam-${name})`} />
         </svg>
       ))}
+      <svg className={styles.rain} data-light="rain" viewBox={VIEW} preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <clipPath id="window-panes">
+            <path d={panes.join("")} />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#window-panes)">
+          <g className={styles.rainDrops}>
+            {[0, -120].map((dy) => (
+              <g key={dy} transform={`translate(0 ${dy})`}>
+                {RAIN_STREAKS.map(([x, y, len], i) => (
+                  <line key={i} x1={x} y1={y} x2={x - 4} y2={y + len} stroke="#dce8ff" strokeWidth={1.6} strokeLinecap="round" opacity={0.72} />
+                ))}
+              </g>
+            ))}
+          </g>
+        </g>
+      </svg>
     </>
   );
 });

@@ -45,7 +45,15 @@ vi.mock("tone", async () => {
     start: async () => {},
     getDestination: () => ({}),
     getTransport: () => tone.transport,
-    getContext: () => ({ lookAhead: 0, rawContext: { outputLatency: 0.02, baseLatency: 0.01 }, destination: {} }),
+    getContext: () => ({
+      lookAhead: 0,
+      rawContext: { outputLatency: 0.02, baseLatency: 0.01 },
+      destination: {},
+      createBuffer: (channels: number, length: number) => {
+        const data = Array.from({ length: channels }, () => new Float32Array(length));
+        return { getChannelData: (c: number) => data[c] };
+      },
+    }),
     immediate: () => tone.clock.time,
     now: () => tone.clock.time + 0.05,
   };
@@ -268,5 +276,60 @@ describe("AudioEngine.render", () => {
     for (const l of fake.tone!.loads) if (l.baseUrl.includes("harp")) l.fail();
     await refused;
     fake.tone!.slow.clear();
+  });
+
+  it("includes rain and crackle in the audio file only when turned up", async () => {
+    const engine = new AudioEngine();
+    await engine.preload();
+    const beforeDry = fake.tone!.nodes.length;
+    await engine.render([ev("piano", 60, 0)], header, NEUTRAL_MIX, DEFAULT_CAST);
+    const drySources = fake.tone!.nodes.slice(beforeDry).filter((n) => n.kind === "ToneBufferSource");
+    expect(drySources).toHaveLength(1); // only the mixed band buffer
+
+    const beforeWet = fake.tone!.nodes.length;
+    await engine.render([ev("piano", 60, 0)], header, { ...NEUTRAL_MIX, rain: 0.7, crackle: 0.4 }, DEFAULT_CAST);
+    const wetSources = fake.tone!.nodes.slice(beforeWet).filter((n) => n.kind === "ToneBufferSource");
+    expect(wetSources.length).toBeGreaterThan(1);
+  });
+});
+
+describe("AudioEngine textures", () => {
+  beforeEach(() => {
+    tone.clock.time = 10;
+    fake.tone!.nodes.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("never starts textures when a song has none, silences them on stop and end, and brings them back on replay", async () => {
+    const engine = new AudioEngine();
+    await engine.preload();
+    const timeline = new Timeline();
+    timeline.markStreamPosition(0, true);
+    const before = fake.tone!.nodes.length;
+    engine.play(timeline, header);
+    await engine.preload();
+    expect(fake.tone!.nodes.slice(before).filter((n) => n.kind === "ToneBufferSource")).toHaveLength(0);
+
+    const rainy = { ...NEUTRAL_MIX, rain: 0.7 };
+    engine.setMix(rainy);
+    const textureNodes = fake.tone!.nodes.slice(before);
+    const bus = fake.tone!.nodes.find((n) => n.kind === "Volume")!;
+    const rainGain = textureNodes.find((n) => n.kind === "Gain" && n.into === bus)!;
+    expect(rainGain.gain.value).toBeGreaterThan(0);
+
+    engine.stop();
+    expect(rainGain.gain.value).toBe(0);
+
+    // Playing again brings back the level on the desk.
+    engine.play(timeline, header);
+    await engine.preload();
+    expect(rainGain.gain.value).toBeGreaterThan(0);
+
+    // Reaching the end of the song silences it too.
+    tone.clock.time = 17;
+    tone.transport.tick(17.05);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(rainGain.gain.value).toBe(0);
   });
 });

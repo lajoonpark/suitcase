@@ -10,6 +10,7 @@
 .backdrop,
 .lamplight,
 .beam,
+.rain,
 .haze,
 .dark,
 .glassSheen {
@@ -21,6 +22,7 @@
 
 .lamplight,
 .beam,
+.rain,
 .haze,
 .dark {
   will-change: opacity;
@@ -30,8 +32,27 @@
     background-color 500ms ease-out;
 }
 
-.beam {
+.beam,
+.rain {
   opacity: 0;
+}
+
+.rainDrops {
+  animation: rain-fall 650ms linear infinite;
+  animation-play-state: paused;
+}
+
+.rain[data-raining] .rainDrops {
+  animation-play-state: running;
+}
+
+@keyframes rain-fall {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(120px);
+  }
 }
 
 .haze {
@@ -132,6 +153,10 @@
   .instrument {
     animation: none;
     transition: none;
+  }
+
+  .rainDrops {
+    animation: none;
   }
 }
 

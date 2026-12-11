@@ -24,6 +24,8 @@ interface Channels extends Stretch {
 /** Space, loudness, and a limiter before the speakers. */
 interface Master extends Stretch {
   input: ToneAudioNode;
+  /** The volume node, after brightness and reverb: ambient layers plug in here. */
+  bus: ToneAudioNode;
   ready: Promise<void>;
 }
 
@@ -76,6 +78,7 @@ export function createMaster(tone: ToneModule, context: BaseContext, mix: MixSta
   reverb.chain(volume, limiter, intoBend, bend, context.destination);
   return {
     input: reverb,
+    bus: volume,
     ready: reverb.ready,
     setMix(m, rampSec) {
       reverb.wet.rampTo(m.reverbWet, rampSec);
@@ -89,6 +92,7 @@ export function createRack(tone: ToneModule, context: BaseContext, mix: MixState
   const channels = createChannels(tone, context, mix, master.input);
   return {
     inputs: channels.inputs,
+    bus: master.bus,
     ready: master.ready,
     setMix(m, rampSec) {
       channels.setMix(m, rampSec);
