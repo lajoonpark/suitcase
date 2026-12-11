@@ -27,9 +27,11 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x)) + 0;
 export function leverSums(knobs: KnobSpec[]): Record<Lever, number> {
   const sums: Record<Lever, number> = { tempo: 0, loudness: 0, brightness: 0, space: 0, swing: 0, density: 0 };
   for (const knob of knobs) {
-    const offset = knob.kind === "knob" ? (knob.value - 50) / 50 : knob.value ? 1 : 0;
+    const [usualRest, travel] = knob.kind === "knob" ? [50, 50] : [0, 1];
     for (const { lever, dir } of knob.levers) {
-      if (isLever(lever)) sums[lever] += offset * dir;
+      if (!isLever(lever)) continue;
+      const rest = lever === "tempo" ? (knob.tempoRest ?? usualRest) : usualRest;
+      sums[lever] += ((knob.value - rest) / travel) * dir;
     }
   }
   for (const lever of LEVERS) sums[lever] = clamp1(sums[lever]);

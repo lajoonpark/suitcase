@@ -78,6 +78,12 @@ describe("buildMessages", () => {
     expect(userText(section)).not.toContain("Earlier, the listener");
   });
 
+  it("holds the AI to a tempo the listener names, and keeps new controls off the tempo unless asked", () => {
+    const system = buildMessages({ mode: "new", prompt: "edm song, 120bpm" })[0].content;
+    expect(system).toContain("write exactly that number as bpm");
+    expect(userText({ ...section, direction: "make it rain", fresh: true })).toContain("Pull tempo only if");
+  });
+
   it("has the AI cast the band when it opens a song", () => {
     const system = buildMessages({ mode: "new", prompt: "sad" })[0].content;
     expect(system).toContain('Player("upright bass")');

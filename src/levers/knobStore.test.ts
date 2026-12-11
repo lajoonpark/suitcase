@@ -50,6 +50,15 @@ describe("useKnobStore", () => {
       expect(knobs[0].added).toBeFalsy();
     });
 
+    it("keeps where a replaced control rests, unless it becomes another kind", () => {
+      const rests = () => useKnobStore.getState().knobs[0].tempoRest;
+      useKnobStore.getState().setKnobs([{ ...k("energy", 70, "tempo:+"), tempoRest: 70 }]);
+      useKnobStore.getState().addKnobs([k("energy", 90, "tempo:+")]);
+      expect(rests()).toBe(70);
+      useKnobStore.getState().addKnobs([{ ...k("energy", 1, "tempo:+"), kind: "toggle" }]);
+      expect(rests()).toBeUndefined();
+    });
+
     it("caps control labels at 80 characters", () => {
       const long = "r".repeat(120);
       useKnobStore.getState().addKnobs([k(long, 60, "rain:+")]);

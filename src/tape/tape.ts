@@ -17,7 +17,15 @@ export interface SharedTape {
   direction?: string;
   /** The whole song as OpenUI Lang. */
   program: string;
-  desk: { trims: Trims; out: readonly Instrument[]; notes: BandNotes; volumes: Volumes; added?: readonly string[] };
+  desk: {
+    trims: Trims;
+    out: readonly Instrument[];
+    notes: BandNotes;
+    volumes: Volumes;
+    added?: readonly string[];
+    /** Each control's tempoRest, in the order the program writes them. Older tapes have none. */
+    tempoRests?: readonly (number | null)[];
+  };
 }
 
 /** A tape on this visitor's shelf. */
@@ -45,6 +53,7 @@ export const sharedTapeSchema: z.ZodType<SharedTape> = z.strictObject({
     notes: z.partialRecord(z.enum(INSTRUMENTS as [Instrument, ...Instrument[]]), z.enum(["busier", "simpler"])),
     volumes: perPlayer(z.number().min(0).max(MAX_VOLUME)),
     added: z.array(z.string().max(MAX_TITLE_CHARS)).max(5).optional(),
+    tempoRests: z.array(z.number().min(0).max(100).nullable()).max(5).optional(),
   }),
 });
 

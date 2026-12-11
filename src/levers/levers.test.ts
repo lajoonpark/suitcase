@@ -57,6 +57,27 @@ describe("applyLevers", () => {
   });
 });
 
+describe("a control that rests where it started", () => {
+  const energy = (value: number): KnobSpec => ({ ...k("energy", value, "tempo:+,loudness:+"), tempoRest: 70 });
+
+  it("leaves the tempo alone there, and only the tempo", () => {
+    expect(applyLevers([energy(70)]).tempoScale).toBe(1);
+    expect(applyLevers([energy(70)]).gainDb).toBeCloseTo(2.4);
+  });
+
+  it("speeds up and slows down from there, within the usual limits", () => {
+    expect(applyLevers([energy(100)]).tempoScale).toBeCloseTo(2 ** 0.3);
+    expect(applyLevers([energy(45)]).tempoScale).toBeCloseTo(2 ** -0.25);
+    expect(applyLevers([energy(0)]).tempoScale).toBeCloseTo(Math.SQRT1_2);
+  });
+
+  it("holds for a switch that starts on", () => {
+    const rush = (value: number): KnobSpec => ({ kind: "toggle", label: "rush", value, levers: parseLevers("tempo:+"), tempoRest: 1 });
+    expect(applyLevers([rush(1)]).tempoScale).toBe(1);
+    expect(applyLevers([rush(0)]).tempoScale).toBeCloseTo(Math.SQRT1_2);
+  });
+});
+
 describe("keepAtDensity", () => {
   it("thins only off-beat hats", () => {
     expect(keepAtDensity(ev("drums", 42, 0.25), 0)).toBe(false); // odd step at density 0

@@ -4,12 +4,13 @@ import { useBandStore } from "@/band/bandStore";
 import { castFrom, DEFAULT_CAST } from "@/band/sounds";
 import { useKnobStore } from "@/levers/knobStore";
 import { NO_TRIMS } from "@/levers/levers";
-import { useTrimStore } from "@/levers/trimStore";
+import { deskMix, useTrimStore } from "@/levers/trimStore";
 import { barOf } from "@/music/pitch";
 import { Timeline } from "@/music/timeline";
 import { USUAL_VOLUMES } from "@/music/types";
-import type { SharedTape } from "@/tape/tape";
+import { sharedTapeSchema, type SharedTape } from "@/tape/tape";
 import { tape } from "@/test/helpers";
+import { liveHeader } from "./liveHeader";
 import { SongSession, type PlaybackEngine } from "./session";
 
 const KNOBS = `[
@@ -122,6 +123,23 @@ describe("opening a song", () => {
     b.replies.push(answer([1, 2, 3, 4].flatMap((bar) => barLines(bar)), KNOBS));
     await b.session.compose("sad");
     expect(b.bars()).toEqual([1, 2]);
+  });
+
+  it("opens at exactly the tempo the model wrote, wherever its controls start, and so does its tape", async () => {
+    const b = bench();
+    b.replies.push(answer([...barLines(1), ...barLines(2)], '[Knob("energy", "tempo:+,loudness:+", 70), Toggle("rush", "tempo:+", true)]'));
+    await b.session.compose("edm song, 120bpm");
+    const bpm = () => liveHeader(b.session.header!, deskMix()).bpm;
+    expect(bpm()).toBe(120);
+    useKnobStore.getState().setValue("energy", 95);
+    expect(bpm()).toBe(143);
+    const saved = b.session.record()!;
+    expect(sharedTapeSchema.safeParse(saved).success).toBe(true);
+    useKnobStore.getState().setKnobs([]);
+    expect(b.session.load(saved, "t2")).toBe(true);
+    expect(bpm()).toBe(143);
+    useKnobStore.getState().setValue("energy", 70);
+    expect(bpm()).toBe(120);
   });
 
   it("writes on from bar 2 when the opening has only one bar", async () => {
@@ -879,6 +897,14 @@ describe("the desk grows", () => {
     expect(b.calls.at(-1)!.req.fresh).toBeFalsy();
     expect(useKnobStore.getState().knobs.map((k) => k.label)).not.toContain("rogue");
     expect(useBandStore.getState().cast.piano).toBe("upright piano");
+  });
+
+  it("lets a control the listener asked for change the tempo at once", async () => {
+    const b = await playing();
+    b.replies.push((req) => withControls('Knob("rush", "tempo:+", 80)', req));
+    b.session.steer("faster");
+    await b.settle();
+    expect(liveHeader(b.session.header!, deskMix()).bpm).toBe(148);
   });
 
   it("adopts at most one control when a fresh answer breaks off after the knob and is retried", async () => {

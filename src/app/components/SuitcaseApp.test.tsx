@@ -224,7 +224,7 @@ describe("SuitcaseApp", () => {
 
   it("keeps the tape on the desk true: the tempo you hear, and the bars written so far", async () => {
     await playSong();
-    expect(screen.getByText("A minor, 75 BPM, 2 bars")).toBeInTheDocument();
+    expect(screen.getByText("A minor, 70 BPM, 2 bars")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("slider", { name: "tempo" }), { key: "End" });
     expect(screen.getByText(/^A minor, 99 BPM/)).toBeInTheDocument();
     replies.next.push(bars(3));

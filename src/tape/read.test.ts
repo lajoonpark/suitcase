@@ -54,4 +54,10 @@ describe("readTape", () => {
     const older = readTape(tape())!;
     expect(older.knobs.every((k) => !k.added)).toBe(true);
   });
+
+  it("remembers where each control leaves the tempo alone, and plays older tapes at the speed they always had", () => {
+    const rests = readTape({ ...tape(), desk: { ...tape().desk, tempoRests: [70, null] } })!.knobs.map((k) => k.tempoRest);
+    expect(rests.slice(0, 2)).toEqual([70, undefined]);
+    expect(readTape(tape())!.knobs.every((k) => k.tempoRest === undefined)).toBe(true);
+  });
 });
