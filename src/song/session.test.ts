@@ -921,6 +921,74 @@ describe("the desk grows", () => {
     expect(b.session.source).toContain('Player("violin")');
   });
 
+  const EDM_BAND = ["upright piano", "electric guitar", "synth bass", "drum machine"] as const;
+  const EDM_PLAYERS = EDM_BAND.map((s) => `Player("${s}")`).join(", ");
+  const EDM_KNOBS = 'Knob("build-up", "density:+", 70), Knob("bass drop", "loudness:+", 60), Toggle("neon lights", "brightness:+", true)';
+  const labels = () => useKnobStore.getState().knobs.map((k) => k.label);
+
+  it("changes the whole band and every control when the song switches style", async () => {
+    const b = await playing();
+    useKnobStore.getState().addKnobs([{ kind: "knob", label: "rain", value: 60, levers: [] }]);
+    b.replies.push((req) => withControls(`${EDM_PLAYERS}, ${EDM_KNOBS}`, req));
+    b.session.steer("switch to EDM");
+    await b.settle();
+    expect(labels()).toEqual(["build-up", "bass drop", "neon lights"]);
+    expect(useKnobStore.getState().knobs.some((k) => k.added)).toBe(false);
+    expect(useBandStore.getState().cast).toEqual(castFrom(EDM_BAND));
+    expect(b.session.newControls).toEqual(["build-up", "bass drop", "neon lights"]);
+    expect(b.session.source).toContain('Knob("build-up"');
+    expect(b.session.source).not.toContain("loneliness");
+
+    // The bars after it are written for the new desk, and can't change it.
+    b.replies.push((req) => withControls(`${EDM_PLAYERS}, Knob("rogue", "space:+", 80)`, req));
+    await b.playTo(b.session.header!.bars * 4 - 2);
+    expect(b.calls.at(-1)!.req.fresh).toBeFalsy();
+    expect(b.calls.at(-1)!.req.knobs!.map((k) => k.label)).toEqual(["build-up", "bass drop", "neon lights"]);
+    expect(labels()).not.toContain("rogue");
+  });
+
+  it("remembers the last three things the listener said, and forgets them with a new song", async () => {
+    const b = await playing();
+    for (const said of ["louder", "switch to EDM", "make it rain", "more bass"]) {
+      b.session.steer(said);
+      await b.settle();
+    }
+    expect(b.calls.at(-1)!.req).toMatchObject({ direction: "more bass", earlier: ["switch to EDM", "make it rain"] });
+    await b.playTo(b.session.header!.bars * 4 - 2);
+    expect(b.calls.at(-1)!.req).toMatchObject({ direction: "more bass", earlier: ["switch to EDM", "make it rain"] });
+
+    b.state.beat = 0;
+    await b.session.compose("happy");
+    await b.playTo(6);
+    expect(b.calls.at(-1)!.req.mode).toBe("next");
+    expect(b.calls.at(-1)!.req.direction).toBeUndefined();
+    expect(b.calls.at(-1)!.req.earlier).toBeUndefined();
+  });
+
+  it("keeps the controls when all four players change but no controls are written", async () => {
+    const b = await playing();
+    b.replies.push((req) => withControls(EDM_PLAYERS, req));
+    b.session.steer("give everyone something electric");
+    await b.settle();
+    expect(labels()).toEqual(["loneliness", "let it resolve hopefully"]);
+    expect(useBandStore.getState().cast).toEqual(castFrom(EDM_BAND));
+  });
+
+  it("leaves the desk alone when a switch breaks off before its controls are all there, and asks again", async () => {
+    const b = await playing();
+    b.replies.push([`root = Song("Empty Rooms", 70, "A", "minor", 2, [\n  ${EDM_PLAYERS},\n  Knob("half a desk", "density:+", 70),\n`]);
+    b.session.steer("switch to EDM");
+    await b.settle();
+    expect(labels()).toEqual(["loneliness", "let it resolve hopefully"]);
+    expect(useBandStore.getState().cast).toEqual(DEFAULT_CAST);
+
+    b.replies.push((req) => withControls(`${EDM_PLAYERS}, ${EDM_KNOBS}`, req));
+    await vi.advanceTimersByTimeAsync(1000);
+    await b.playTo(b.session.header!.bars * 4 - 2);
+    expect(b.calls.at(-1)!.req.fresh).toBe(true);
+    expect(labels()).toEqual(["build-up", "bass drop", "neon lights"]);
+  });
+
   it("keeps room for a new control on a reloaded tape that already had five controls with two added", async () => {
     const b = await playing();
     useKnobStore.getState().setKnobs([
