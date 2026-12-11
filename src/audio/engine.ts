@@ -70,6 +70,8 @@ export class AudioEngine implements PlaybackEngine {
   private playing = false;
   /** The song beat at the transport's zero: songs start before beat 0, and the transport can't. */
   private origin = -LEAD_IN_BEATS;
+  /** When the song on the transport starts, in audio time. Before that, the transport still answers for the last song. */
+  private startsAt = 0;
   /** Where the clock stands while nothing plays: before the song, or past its end. */
   private restBeat = -LEAD_IN_BEATS;
   private endedListener: (() => void) | null = null;
@@ -141,7 +143,8 @@ export class AudioEngine implements PlaybackEngine {
     if (!this.tone || !this.playing) return this.restBeat;
     const raw = this.tone.getContext().rawContext as AudioContext;
     const latency = (raw.outputLatency || 0) + (raw.baseLatency || 0);
-    return Math.max(this.origin, this.beatAt(this.tone.immediate() - latency));
+    const heard = this.tone.immediate() - latency;
+    return heard < this.startsAt ? this.origin : Math.max(this.origin, this.beatAt(heard));
   }
 
   currentMix(): MixState {
@@ -220,7 +223,8 @@ export class AudioEngine implements PlaybackEngine {
     this.repeatId = transport.scheduleRepeat((time) => this.tick(time), TICK_SEC, transport.seconds);
     this.playing = true;
     this.setMix(this.mix);
-    transport.start("+0.05");
+    this.startsAt = Tone.now() + 0.05;
+    transport.start(this.startsAt);
   }
 
   private beatAt(time: number): number {
