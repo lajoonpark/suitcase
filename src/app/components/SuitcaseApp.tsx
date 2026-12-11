@@ -55,6 +55,8 @@ export function SuitcaseApp() {
   }, []);
   useSyncExternalStore(session.subscribe, session.getVersion, () => 0);
 
+  const cast = useBandStore((s) => s.cast);
+
   useEffect(() => {
     void engine.preload();
     engine.setOnEnded(() => setEndedSong(session.header));
@@ -151,7 +153,7 @@ export function SuitcaseApp() {
       </header>
 
       <main className={styles.glass} aria-label="The band, through the studio glass">
-        <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} />
+        <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} cast={cast} />
         <div className={styles.notes}>
           <Stage
             timeline={timeline}

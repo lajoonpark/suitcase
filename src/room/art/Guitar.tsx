@@ -1,12 +1,13 @@
 import { Baked } from "./Baked";
 import { ellipse, Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
+import { evenStrings, Strings } from "./Strings";
 
 const VIEW = "0 0 220 470";
 const BODY =
   "M110 222C68 218 50 244 54 278C57 302 68 310 60 330C40 348 28 370 32 396C36 432 72 446 110 446C148 446 184 432 188 396C192 370 180 348 160 330C152 310 163 302 166 278C170 244 152 218 110 222Z";
 /** Where each string sits across the neck, and its top and bottom. */
-export const GUITAR_STRINGS = { xs: [100.5, 104.5, 108.5, 112.5, 116.5, 120.5], top: 52, bottom: 384 };
+export const GUITAR_STRINGS = evenStrings([100.5, 104.5, 108.5, 112.5, 116.5, 120.5], 52, 384);
 
 /** Steel-string acoustic on a stand, painted teal like its notes. */
 export function Guitar() {
@@ -39,11 +40,7 @@ export function Guitar() {
           <Ink d={rect(82, 380, 56, 13, 4)} fill="#4a2d1c" />
         </Baked>
       </Layer>
-      <Layer view={VIEW} part="guitar-strings">
-        {GUITAR_STRINGS.xs.map((x) => (
-          <path key={x} d={`M${x} ${GUITAR_STRINGS.top}L${x} ${GUITAR_STRINGS.bottom}`} fill="none" stroke="#f7e8c4" strokeWidth={1.6} />
-        ))}
-      </Layer>
+      <Strings view={VIEW} part="guitar-strings" lines={GUITAR_STRINGS} width={1.6} />
     </>
   );
 }

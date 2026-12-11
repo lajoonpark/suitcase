@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { Cast } from "@/band/sounds";
 import type { Timeline } from "@/music/timeline";
 import type { MixState } from "@/music/types";
 import { Backdrop, Lamplight, WindowLight } from "./art/Backdrop";
-import { Bass, BASS_STRINGS } from "./art/Bass";
-import { Drums } from "./art/Drums";
-import { Guitar, GUITAR_STRINGS } from "./art/Guitar";
-import { foldIntoPiano, Piano } from "./art/Piano";
+import { ART, type StringLine } from "./art";
+import { foldIntoPiano } from "./art/Piano";
 import { roomLight } from "./light";
 import { meterLevels } from "./pose";
 import styles from "./room.module.css";
@@ -18,47 +17,62 @@ interface RoomProps {
   clock: BandClock;
   /** The song's scale; sets the light in the back window. */
   scale: string;
+  cast: Cast;
 }
 
-const INSTRUMENTS = ["bass", "guitar", "piano", "drums"] as const;
+/** Left to right. */
+const CHAIRS = ["bass", "guitar", "piano", "drums"] as const;
 const KEY_LIT = "#f2b33d";
 /** How much of the gap to a new amount of movement closes per frame: about half a second in all. */
 const EASE = 0.1;
 
-/** Strings bow back and forth between nut and bridge, neighbours in opposite directions. */
-function pluck(paths: Element[], strings: { xs: number[]; top: number; bottom: number }, amount: number) {
-  const mid = strings.top + (strings.bottom - strings.top) * 0.62;
-  paths.forEach((p, i) => {
-    const x = strings.xs[i];
-    p.setAttribute("d", `M${x} ${strings.top}Q${(x + (i % 2 ? -amount : amount)).toFixed(2)} ${mid} ${x} ${strings.bottom}`);
+/** How strings bow and bodies sway in each chair: how far, and how fast they swing with the beat. */
+const TOUCH: Record<"bass" | "guitar" | "piano", { bow: number; hum: number; sway: number; swing: number }> = {
+  bass: { bow: 9, hum: 34, sway: 1.4, swing: 5 },
+  guitar: { bow: 7, hum: 46, sway: 1.6, swing: 6 },
+  piano: { bow: 5, hum: 52, sway: 1.2, swing: 4 },
+};
+
+/** Strings bow back and forth between their ends, neighbours in opposite directions. */
+function pluck(paths: Element[], strings: readonly StringLine[], amount: number) {
+  strings.forEach(({ x, top, bottom }, i) => {
+    const mid = top + (bottom - top) * 0.62;
+    paths[i]?.setAttribute("d", `M${x} ${top}Q${(x + (i % 2 ? -amount : amount)).toFixed(2)} ${mid} ${x} ${bottom}`);
   });
 }
 
+interface Parts {
+  /** Anything with a name: lights, glows, and whatever the instruments have that moves. */
+  named: Map<string, HTMLElement>;
+  strings: Map<string, Element[]>;
+  keys: Map<number, SVGPathElement>;
+}
+
 /** The live room behind the glass. Every moving part follows the song's own timeline. */
-export function Room({ timeline, clock, scale }: RoomProps) {
+export function Room({ timeline, clock, scale, cast }: RoomProps) {
   const root = useRef<HTMLDivElement>(null);
-  const parts = useRef<{ el: Record<string, HTMLElement>; strings: Record<"guitar" | "bass", Element[]>; keys: Map<number, SVGPathElement> } | null>(null);
+  const parts = useRef<Parts | null>(null);
   const lit = useRef(new Set<number>());
   const shown = useRef<{ mix: MixState; scale: string } | null>(null);
   const motion = useRef({ now: 1, target: 1 });
   const still = useRef(false);
 
-  useEffect(() => {
-    const el = root.current!;
-    const byPart: Record<string, HTMLElement> = {};
-    el.querySelectorAll<HTMLElement>("[data-part],[data-glow],[data-light]").forEach((n) => {
-      byPart[n.dataset.part ?? (n.dataset.glow ? `glow-${n.dataset.glow}` : `light-${n.dataset.light}`)] = n;
-    });
+  // Instruments come and go, and each brings its own moving parts.
+  useLayoutEffect(() => {
+    const named = new Map<string, HTMLElement>();
+    const strings = new Map<string, Element[]>();
     const keys = new Map<number, SVGPathElement>();
-    el.querySelectorAll<SVGPathElement>("[data-key]").forEach((n) => keys.set(Number(n.dataset.key), n));
-    parts.current = {
-      el: byPart,
-      strings: {
-        guitar: [...byPart["guitar-strings"].children],
-        bass: [...byPart["bass-strings"].children],
-      },
-      keys,
-    };
+    root.current!.querySelectorAll<HTMLElement>("[data-part],[data-glow],[data-light]").forEach((n) => {
+      const { part, glow, light } = n.dataset;
+      named.set(part ?? (glow ? `glow-${glow}` : `light-${light}`), n);
+      if (part?.endsWith("-strings")) strings.set(part, [...n.children]);
+    });
+    root.current!.querySelectorAll<SVGPathElement>("[data-key]").forEach((n) => keys.set(Number(n.dataset.key), n));
+    parts.current = { named, strings, keys };
+    lit.current = new Set();
+  }, [cast]);
+
+  useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const apply = () => {
       still.current = query.matches;
@@ -77,43 +91,46 @@ export function Room({ timeline, clock, scale }: RoomProps) {
       const light = roomLight(mix, scale);
       motion.current.target = light.motion;
       root.current!.toggleAttribute("data-dusk", light.dusk);
-      p.el["light-lamps"].style.opacity = light.lamps.toFixed(3);
-      p.el["light-dark"].style.opacity = ((1 - light.lamps) * 0.72).toFixed(3);
-      p.el["light-haze"].style.opacity = (light.haze * 0.5).toFixed(3);
-      p.el["light-moon"].style.opacity = (light.dusk ? light.beam : 0).toFixed(3);
-      p.el["light-sun"].style.opacity = (light.dusk ? 0 : light.beam).toFixed(3);
+      const fade = (name: string, opacity: number) => void (p.named.get(`light-${name}`)!.style.opacity = opacity.toFixed(3));
+      fade("lamps", light.lamps);
+      fade("dark", (1 - light.lamps) * 0.72);
+      fade("haze", light.haze * 0.5);
+      fade("moon", light.dusk ? light.beam : 0);
+      fade("sun", light.dusk ? 0 : light.beam);
+      for (const chair of CHAIRS) p.named.get(`glow-${chair}`)!.parentElement!.toggleAttribute("data-out", mix.out.includes(chair));
     }
     motion.current.now += (motion.current.target - motion.current.now) * EASE;
     const levels = meterLevels(pose);
-    for (const name of INSTRUMENTS) p.el[`glow-${name}`].style.opacity = Math.min(1, levels[name] * 0.85).toFixed(3);
+    for (const name of CHAIRS) p.named.get(`glow-${name}`)!.style.opacity = Math.min(1, levels[name] * 0.85).toFixed(3);
 
     const pressed = new Set(pose.keys.map(foldIntoPiano));
     for (const midi of lit.current) {
       if (pressed.has(midi)) continue;
-      const key = p.keys.get(midi)!;
-      key.setAttribute("fill", key.dataset.rest!);
-      key.removeAttribute("transform");
+      const key = p.keys.get(midi);
+      key?.setAttribute("fill", key.dataset.rest!);
+      key?.removeAttribute("transform");
     }
     for (const midi of pressed) {
       if (lit.current.has(midi)) continue;
-      const key = p.keys.get(midi)!;
-      key.setAttribute("fill", KEY_LIT);
-      if (!still.current) key.setAttribute("transform", "translate(0 4)");
+      const key = p.keys.get(midi);
+      key?.setAttribute("fill", KEY_LIT);
+      if (!still.current) key?.setAttribute("transform", "translate(0 4)");
     }
     lit.current = pressed;
 
     const m = still.current ? 0 : motion.current.now;
-    const shake = Math.sin(beat * 46);
-    pluck(p.strings.guitar, GUITAR_STRINGS, pose.guitar * m * 7 * shake);
-    pluck(p.strings.bass, BASS_STRINGS, pose.bass * m * 9 * Math.sin(beat * 34));
-    const sway = (amount: number, wave: number) => `rotate(${(amount * m * wave).toFixed(2)}deg)`;
-    const guitarSway = sway(pose.guitar, Math.sin(beat * 6) * 1.6);
-    const bassSway = sway(pose.bass, Math.sin(beat * 5) * 1.4);
-    p.el["guitar-body"].style.transform = p.el["guitar-strings"].style.transform = guitarSway;
-    p.el["bass-body"].style.transform = p.el["bass-strings"].style.transform = bassSway;
-    p.el.kick.style.transform = `scale(${(1 + pose.kick * m * 0.06).toFixed(4)})`;
-    p.el.snare.style.transform = `translateY(${(pose.snare * m * -2.6).toFixed(2)}%) rotate(${(pose.snare * m * 2).toFixed(2)}deg)`;
-    p.el.hat.style.transform = `translateY(${(pose.hat * m * 1.6).toFixed(2)}%) rotate(${(pose.hat * m * -9).toFixed(2)}deg)`;
+    for (const chair of ["bass", "guitar", "piano"] as const) {
+      const touch = TOUCH[chair];
+      const amount = pose[chair] * m;
+      const strings = p.strings.get(`${chair}-strings`);
+      if (strings) pluck(strings, ART[cast[chair]].strings ?? [], amount * touch.bow * Math.sin(beat * touch.hum));
+      const sway = `rotate(${(amount * touch.sway * Math.sin(beat * touch.swing)).toFixed(2)}deg)`;
+      for (const part of ["body", "strings"]) p.named.get(`${chair}-${part}`)?.style.setProperty("transform", sway);
+    }
+    const jump = (part: string, transform: string) => p.named.get(part)?.style.setProperty("transform", transform);
+    jump("kick", `scale(${(1 + pose.kick * m * 0.06).toFixed(4)})`);
+    jump("snare", `translateY(${(pose.snare * m * -2.6).toFixed(2)}%) rotate(${(pose.snare * m * 2).toFixed(2)}deg)`);
+    jump("hat", `translateY(${(pose.hat * m * 1.6).toFixed(2)}%) rotate(${(pose.hat * m * -9).toFixed(2)}deg)`);
   });
 
   return (
@@ -122,22 +139,17 @@ export function Room({ timeline, clock, scale }: RoomProps) {
       <Lamplight />
       <WindowLight />
       <div className={styles.haze} data-light="haze" />
-      <div className={styles.bass}>
-        <div className={styles.glow} data-glow="bass" />
-        <Bass />
-      </div>
-      <div className={styles.guitar}>
-        <div className={styles.glow} data-glow="guitar" />
-        <Guitar />
-      </div>
-      <div className={styles.piano}>
-        <div className={styles.glow} data-glow="piano" />
-        <Piano />
-      </div>
-      <div className={styles.drums}>
-        <div className={styles.glow} data-glow="drums" />
-        <Drums />
-      </div>
+      {CHAIRS.map((chair) => {
+        const { Art } = ART[cast[chair]];
+        return (
+          <div key={chair} className={styles[chair]} data-chair={chair}>
+            <div className={styles.glow} data-glow={chair} />
+            <div key={cast[chair]} className={styles.instrument}>
+              <Art />
+            </div>
+          </div>
+        );
+      })}
       <div className={styles.dark} data-light="dark" />
       <div className={styles.glassSheen} />
     </div>

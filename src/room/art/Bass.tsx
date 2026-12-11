@@ -1,11 +1,12 @@
 import { Baked } from "./Baked";
 import { ellipse, Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
+import { evenStrings, Strings } from "./Strings";
 
 const VIEW = "0 0 330 500";
 const BODY =
   "M204 296C190 292 184 266 168 258C152 252 144 272 150 296C154 314 162 322 158 340C146 360 138 390 148 420C160 456 198 468 228 462C270 456 296 428 290 390C286 366 272 352 272 334C274 314 290 298 286 282C280 268 262 280 248 294L236 300H204Z";
-export const BASS_STRINGS = { xs: [213.5, 218.5, 223.5, 228.5], top: 50, bottom: 418 };
+export const BASS_STRINGS = evenStrings([213.5, 218.5, 223.5, 228.5], 50, 418);
 
 /** Electric bass leaning by its amp, painted plum like its notes. */
 export function Bass() {
@@ -46,11 +47,7 @@ export function Bass() {
           <Ink d={ellipse(254, 438, 8)} fill="#e0a23a" w={3} off={[0, 0]} />
         </Baked>
       </Layer>
-      <Layer view={VIEW} part="bass-strings">
-        {BASS_STRINGS.xs.map((x) => (
-          <path key={x} d={`M${x} ${BASS_STRINGS.top}L${x} ${BASS_STRINGS.bottom}`} fill="none" stroke="#f7e8c4" strokeWidth={2.2} />
-        ))}
-      </Layer>
+      <Strings view={VIEW} part="bass-strings" lines={BASS_STRINGS} width={2.2} />
     </>
   );
 }
