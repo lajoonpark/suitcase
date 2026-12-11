@@ -41,6 +41,18 @@ function Key({ midi, black, x, w }: (typeof KEYS)[number]) {
   );
 }
 
+/** The studio cat. It sleeps on the piano, or wherever there is room when the piano is out. */
+export function SleepingCat({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <Ink d="M318 54C308 30 330 14 362 16C398 16 412 36 406 54Z" fill="#4a3a34" w={4} />
+      <Ink d="M322 54C306 54 298 42 304 30L303 16L314 24Q320 21 327 24L337 16L337 32C342 44 336 54 322 54Z" fill="#4a3a34" w={4} off={[0, 0]} />
+      <path d="M310 37Q313 40 316 37M324 37Q327 40 330 37" fill="none" stroke={PAPER} strokeWidth={2.5} strokeLinecap="round" />
+      <path d="M404 50C424 54 428 70 418 84" fill="none" stroke={INK} strokeWidth={10} strokeLinecap="round" />
+    </g>
+  );
+}
+
 /** Honey-coloured upright, with a cat asleep on top. */
 export function Piano() {
   return (
@@ -67,11 +79,7 @@ export function Piano() {
           <Ink d={rect(22, 244, 24, 154, 4)} fill="#e0a23a" w={4} />
           <Ink d={rect(434, 244, 24, 154, 4)} fill="#e0a23a" w={4} />
           <Ink d={rect(16, 206, 448, 44, 5)} fill="#8a5a1e" w={5} off={[0, 0]} />
-          {/* the cat */}
-          <Ink d="M318 54C308 30 330 14 362 16C398 16 412 36 406 54Z" fill="#4a3a34" w={4} />
-          <Ink d="M322 54C306 54 298 42 304 30L303 16L314 24Q320 21 327 24L337 16L337 32C342 44 336 54 322 54Z" fill="#4a3a34" w={4} off={[0, 0]} />
-          <path d="M310 37Q313 40 316 37M324 37Q327 40 330 37" fill="none" stroke={PAPER} strokeWidth={2.5} strokeLinecap="round" />
-          <path d="M404 50C424 54 428 70 418 84" fill="none" stroke={INK} strokeWidth={10} strokeLinecap="round" />
+          <SleepingCat x={0} y={0} />
           {/* a mug */}
           <Ink d={rect(78, 30, 26, 24, 4)} fill="#4f8d84" w={4} off={[2, 1]} />
           <path d="M104 36Q116 38 104 48" fill="none" stroke={INK} strokeWidth={4} />
