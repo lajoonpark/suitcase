@@ -14,6 +14,9 @@ export function parseLevers(s: string): LeverPull[] {
   return pulls;
 }
 
+/** The other way round: "tempo:-,space:+". */
+export const formatLevers = (pulls: LeverPull[]): string => pulls.map(({ lever, dir }) => `${lever}:${dir > 0 ? "+" : "-"}`).join(",");
+
 const clamp1 = (x: number) => Math.min(1, Math.max(-1, x)) + 0; // + 0 turns -0 into 0
 
 /** How far the current controls push each lever in total, -1..1. */

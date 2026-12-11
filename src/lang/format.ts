@@ -1,7 +1,8 @@
 import { expandChord, expandNote } from "@/music/expand";
 import type { ParsedProgram } from "./parse";
 
-function call(name: string, args: unknown[]): string {
+/** One OpenUI Lang call. Arguments left out at the end are not written. */
+export function call(name: string, args: unknown[]): string {
   const given = args.slice(0, args.findLastIndex((a) => a !== undefined && a !== null) + 1);
   return `${name}(${given.map((a) => JSON.stringify(a ?? null)).join(", ")})`;
 }
