@@ -19,7 +19,7 @@ Built for OpenUI's **Burn the Chat** buildathon (Application track). The model a
 ## How it works
 
 ```
-prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
+prompt ──► /api/compose ──► Nebius, or OpenRouter as fallback (streams OpenUI Lang)
                                  │
             ┌────────────────────┴────────────────────┐
             ▼                                         ▼
@@ -41,7 +41,7 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
 - `src/levers`: knobs and the six faders on the desk set tempo, loudness, brightness, space, swing and density without the AI.
 - `src/song`: the session. It opens a song, writes the next bars just before they are needed, and follows knobs and directions.
 - `src/tape`: writes a song down as OpenUI Lang and reads it back, the shelf in this browser, and links.
-- `src/server`: OpenRouter streaming, the daily limits and the shared tapes.
+- `src/server`: Nebius and OpenRouter streaming, the daily limits and the shared tapes.
 
 ## Run it
 
@@ -53,7 +53,9 @@ npm run dev
 
 | Variable | Purpose |
 |---|---|
-| `OPENROUTER_API_KEY` | Server-side key. Never sent to the browser. The default model is free, but OpenRouter limits free models per key: see `docs/model-benchmark.md`. |
+| `NEBIUS_API_KEY` | Server-side Nebius Token Factory key, asked first. Never sent to the browser. |
+| `NEBIUS_MODEL` | Nebius model id. Falls back to `NEBIUS_DEFAULT_MODEL` in `src/server/nebius.ts`. Nebius reports tokens rather than cost, so a model missing from `PRICES` there is counted at the dearest rate against `FREE_TIER_DAILY_USD`. |
+| `OPENROUTER_API_KEY` | Server-side key for the fallback: used when Nebius has no key, or turns a request down or can't be reached before the song starts. The default model is free, but OpenRouter limits free models per key: see `docs/model-benchmark.md`. |
 | `SUITCASE_MODEL` | OpenRouter model id. Falls back to `DEFAULT_MODEL` in `src/server/openrouter.ts`. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Daily limits and shared tapes. Without them, development has no limits and keeps links in memory. In production no new songs can be made and "Copy a link" says it isn't working; everything else does. |
 | `FREE_TIER_DAILY_USD` | Daily spend cap for everyone together, in case a paid model is set (default 5). |
