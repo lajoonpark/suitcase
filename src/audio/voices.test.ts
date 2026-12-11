@@ -11,9 +11,9 @@ const output = {} as ToneAudioNode;
 
 async function voice(sound: Sound) {
   const tone = fakeTone();
-  const module = tone.module as unknown as ToneModule;
-  const samples = needsSamples(sound) ? await loadSamples(module, sound) : null;
-  const made = createVoice(module, context, sound, samples, output);
+  const fakeModule = tone.module as unknown as ToneModule;
+  const samples = needsSamples(sound) ? await loadSamples(fakeModule, sound) : null;
+  const made = createVoice(fakeModule, context, sound, samples, output);
   return { ...tone, voice: made, triggered: () => tone.nodes.filter((n) => n.played.length > 0) };
 }
 
