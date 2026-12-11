@@ -248,7 +248,9 @@ describe("AudioEngine.render", () => {
   it("makes a long song in short takes, so that it doesn't take ever longer", async () => {
     const { played } = await render(Array.from({ length: 10 }, (_, i) => ev("piano", 60, i * 2))); // one a second
     expect(played("Sampler", "violin")).toEqual([0, 1, 2, 0, 1, 2, 0, 1, 2, 0]);
-    expect(fake.tone!.renders.filter((r) => r.seconds > 6)).toHaveLength(1); // only the one everything comes together in
+    const master = fake.tone!.renders.filter((r) => r.seconds > 6);
+    expect(master).toHaveLength(1); // only the one everything comes together in
+    expect(master[0].usedClock).toBe(false); // skips Tone's JS clock loop across the whole song
   });
 
   it("records each kind of drum hit a few times, and no more", async () => {

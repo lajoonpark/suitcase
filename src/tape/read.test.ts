@@ -39,4 +39,11 @@ describe("readTape", () => {
     expect(open.header.bars).toBe(2); // nothing is written after it
     expect(open.events).toHaveLength(1);
   });
+
+  it("drops notes past the declared bars, and refuses a tape with nothing inside them", () => {
+    expect(read('root = Song("X", 120, "C", "major", 2, [], [\nNote("piano", "C4", 5, 1, 1, 0.8)\n])\n')).toBeNull();
+    const open = read('root = Song("X", 120, "C", "major", 2, [], [\nNote("piano", "C4", 1, 1, 1, 0.8),\nNote("piano", "E4", 5, 1, 1, 0.8)\n])\n')!;
+    expect(open.header.bars).toBe(1);
+    expect(open.events).toHaveLength(1);
+  });
 });

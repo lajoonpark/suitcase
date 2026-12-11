@@ -25,7 +25,7 @@ interface Load {
 export function fakeTone() {
   const nodes: FakeNode[] = [];
   const loads: Load[] = [];
-  const renders: { seconds: number }[] = [];
+  const renders: { seconds: number; usedClock: boolean }[] = [];
   /** Folders whose recordings wait for the test. Others are there at once. */
   const slow = new Set<string>();
 
@@ -78,6 +78,7 @@ export function fakeTone() {
   /** Renders silence, and remembers how much of it. */
   class OfflineContext {
     destination = {};
+    usedClock = false;
     constructor(
       public channels: number,
       public seconds: number,
@@ -89,7 +90,11 @@ export function fakeTone() {
       const data = Array.from({ length: channels }, () => new Float32Array(length));
       return { getChannelData: (c: number) => data[c] };
     };
-    render = async () => ({ get: () => this.createBuffer(this.channels, Math.ceil(this.seconds * this.rate)) });
+    rawContext = { startRendering: async () => this.createBuffer(this.channels, Math.ceil(this.seconds * this.rate)) };
+    render = async () => {
+      this.usedClock = true;
+      return { get: () => this.createBuffer(this.channels, Math.ceil(this.seconds * this.rate)) };
+    };
   }
 
   class ToneAudioBuffer {

@@ -128,6 +128,7 @@ export async function renderSong(
 
   await master.ready;
   new tone.ToneBufferSource({ context, url: new tone.ToneAudioBuffer(band) }).connect(master.input).start(0);
-  const song = (await context.render(false)).get()!;
+  // Skip Tone's offline clock loop (~206k synchronous ticks for 10 min): nothing on the master context uses it.
+  const song = await (context.rawContext as OfflineAudioContext).startRendering();
   return { channels: [song.getChannelData(0), song.getChannelData(1)], sampleRate: SAMPLE_RATE };
 }

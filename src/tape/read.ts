@@ -25,10 +25,11 @@ export interface OpenTape {
 export function readTape(tape: SharedTape): OpenTape | null {
   const program = parseProgram(tape.program, true);
   if (!program.header) return null;
-  const events = expandAll(program).filter((e) => barOf(e.startBeat) <= MAX_BARS);
+  const maxBar = Math.min(Math.max(0, Math.floor(program.header.bars)), MAX_BARS);
+  const events = expandAll(program).filter((e) => barOf(e.startBeat) <= maxBar);
   if (!events.length) return null;
   const lastBar = events.reduce((last, e) => Math.max(last, barOf(e.startBeat + e.lengthBeats - 0.01)), 1);
-  const bars = Math.min(program.header.bars, lastBar);
+  const bars = Math.min(maxBar, lastBar);
   return {
     header: {
       title: tapeTitle(tape.program),

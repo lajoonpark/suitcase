@@ -9,8 +9,8 @@ import type { KnobSpec, NoteEvent, SongHeader } from "@/music/types";
 const STEPS_PER_BAR = 16;
 /** The most bars one DrumPattern may repeat. */
 const MAX_REPEAT = 64;
-/** Notes this close together (beats) can be strings of one chord. */
-const STRUM_REACH = 0.2;
+/** Consecutive notes this close together (beats) can be strings of one strum (STRUM_STEP is 0.03). */
+const STRUM_GAP = 0.05;
 const QUALITIES = Object.keys(CHORD_INTERVALS);
 
 const round4 = (x: number) => Math.round(x * 10000) / 10000;
@@ -91,7 +91,7 @@ function chordLines(events: NoteEvent[]): [bar: number, line: string][] {
   const groups: NoteEvent[][] = [];
   for (const e of events) {
     const group = groups.at(-1);
-    if (group && e.startBeat - group[0].startBeat < STRUM_REACH) group.push(e);
+    if (group && e.startBeat - group.at(-1)!.startBeat < STRUM_GAP) group.push(e);
     else groups.push([e]);
   }
   return groups.flatMap(chordsIn).map((c) => [c.bar, call("Chord", [c.symbol, c.bar, c.beat, c.length, c.strum])]);

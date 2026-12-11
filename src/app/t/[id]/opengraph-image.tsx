@@ -12,6 +12,7 @@ const INK = "#1f1410";
 const PAPER = "#f0dfc0";
 const MUSTARD = "#e0a23a";
 const OXBLOOD = "#5a2a27";
+let caprasimo: Promise<Buffer> | undefined;
 
 /** Smaller letters for longer titles. The longest are 80 characters. */
 const lettersFor = (title: string) => (title.length <= 24 ? 60 : title.length <= 50 ? 38 : 30);
@@ -28,10 +29,15 @@ const Reel = () => (
 
 /** What a link looks like where it is posted. */
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
-  const tape = await tapeBehind((await params).id);
+  let tape;
+  try {
+    tape = await tapeBehind((await params).id);
+  } catch {
+    return new Response(null, { status: 503 });
+  }
   if (!tape) return new Response(null, { status: 404 });
   const title = tapeTitle(tape.program);
-  const font = await readFile(join(process.cwd(), "assets/Caprasimo-Regular.ttf"));
+  const font = await (caprasimo ??= readFile(join(process.cwd(), "assets/Caprasimo-Regular.ttf")));
 
   return new ImageResponse(
     (

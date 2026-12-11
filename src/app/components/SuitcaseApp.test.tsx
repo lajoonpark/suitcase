@@ -259,6 +259,10 @@ describe("SuitcaseApp", () => {
     await press("Stop now");
     expect(engine.playing).toBe(false);
     expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
+    await press("Play again");
+    expect(engine.playing).toBe(true);
+    expect(screen.getByRole("button", { name: "Keep going" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop now" })).toBeInTheDocument();
   });
 
   it("saves the song by itself a moment after new bars arrive", async () => {
@@ -354,10 +358,25 @@ describe("SuitcaseApp", () => {
     expect(useShelf.getState().tapes[0].link!.id).toBe("link1");
   });
 
+  it("reuses the same link when copying an erased song twice", async () => {
+    const post = vi.fn(async () => Response.json({ id: "link1" })) as unknown as Mock<typeof fetch>;
+    vi.stubGlobal("fetch", post);
+    await playSong();
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    await press("Tapes");
+    fireEvent.click(shelf().getByRole("button", { name: "Erase Empty Rooms" }));
+    fireEvent.click(shelf().getByRole("button", { name: "Close" }));
+    await press("Take it home");
+    await press("Copy a link");
+    await press("Copy a link");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/link1`);
+  });
+
   describe("opened from a link", () => {
-    const open = (shared: SharedTape) => {
+    const open = (shared: SharedTape, id?: string) => {
       cleanup();
-      render(<SuitcaseApp shared={{ tape: shared }} />);
+      render(<SuitcaseApp shared={{ id, tape: shared }} />);
     };
 
     it("says what the tape is and plays it when asked, without the AI", async () => {
@@ -389,6 +408,23 @@ describe("SuitcaseApp", () => {
       await press("Play the tape");
       expect(screen.getByRole("alert")).toHaveTextContent("This tape is damaged and can't be played.");
       expect(engine.playing).toBe(false);
+    });
+
+    it("reuses its own link while unchanged, and mints one new link when the desk changes", async () => {
+      let made = 0;
+      const post = vi.fn(async () => Response.json({ id: `fresh${++made}` })) as unknown as Mock<typeof fetch>;
+      vi.stubGlobal("fetch", post);
+      open(tape(), "abc1234567");
+      await press("Play the tape");
+      await press("Take it home");
+      await press("Copy a link");
+      expect(post).toHaveBeenCalledTimes(0);
+      expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/abc1234567`);
+      act(() => useBandStore.getState().setOut("drums", true));
+      await press("Copy a link");
+      await press("Copy a link");
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/fresh1`);
     });
   });
 });

@@ -11,13 +11,19 @@ import { tapeBehind } from "./tape";
 async function origin(): Promise<URL | undefined> {
   const sent = await headers();
   const host = sent.get("x-forwarded-host") ?? sent.get("host");
-  const proto = sent.get("x-forwarded-proto")?.split(",")[0] ?? (host?.startsWith("localhost") || host?.startsWith("127.") ? "http" : "https");
+  const forwarded = sent.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const proto = forwarded === "http" || forwarded === "https" ? forwarded : host?.startsWith("localhost") || host?.startsWith("127.") ? "http" : "https";
   const address = `${proto}://${host}`;
   return URL.canParse(address) ? new URL(address) : undefined;
 }
 
 export async function generateMetadata({ params }: PageProps<"/t/[id]">): Promise<Metadata> {
-  const tape = await tapeBehind((await params).id);
+  let tape;
+  try {
+    tape = await tapeBehind((await params).id);
+  } catch {
+    return { title: "Suitcase" };
+  }
   if (!tape) return { title: "Suitcase" };
   const title = `“${tapeTitle(tape.program)}” on Suitcase`;
   const description = "Press play: a band in your suitcase plays it, and you can carry it on.";
@@ -32,9 +38,10 @@ export async function generateMetadata({ params }: PageProps<"/t/[id]">): Promis
 }
 
 async function Tape({ params }: Pick<PageProps<"/t/[id]">, "params">) {
-  const tape = await tapeBehind((await params).id);
+  const { id } = await params;
+  const tape = await tapeBehind(id);
   if (!tape) notFound();
-  return <SuitcaseApp shared={{ tape }} />;
+  return <SuitcaseApp shared={{ id, tape }} />;
 }
 
 export default function TapePage({ params }: PageProps<"/t/[id]">) {

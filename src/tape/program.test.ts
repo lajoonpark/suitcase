@@ -22,6 +22,7 @@ const songs: Record<string, string> = {
   "two chords at once that share a note": song(['Chord("C", 1, 1, 4, false)', 'Chord("Em", 1, 1, 2, false)', 'Chord("C", 2, 1, 3, false)', 'Chord("Am", 2, 1, 3, false)']),
   "a shared note as long as the smaller chord": song(['Chord("Edim", 1, 2, 0.25, false)', 'Chord("Bb9", 1, 2, 1, false)']),
   "two strummed chords at once": song(['Chord("C", 1, 1, 4, true)', 'Chord("Em7", 1, 1, 2, true)']),
+  "two close strummed chords": song(['Chord("C", 1, 1, 0.25, true)', 'Chord("G", 1, 1.17, 0.5, true)']),
   "thirds of a beat": song(['Chord("Dm7", 2, 2.3333333, 0.6666667, true)', note(2, 1 + 1 / 3, 1 / 3), note(2, 1 + 2 / 3, 1 / 3), note(3, 4 + 2 / 3, 1 / 3)]),
   "accents, and drums that rest for a bar": song([beat(1, 2, "X..xx...X......x"), beat(4, 3), 'DrumPattern(7, 1, "................", "................", "X...............")']),
   "seventy bars of one beat": song([beat(1, 64), beat(65, 6)], 'Song("Test", 90, "C", "major", 70'),

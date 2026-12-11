@@ -659,6 +659,11 @@
   line-height: 1.35;
 }
 
+.takeaways p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .button[aria-disabled="true"] {
   background: #a08a5e;
   cursor: default;

@@ -41,6 +41,7 @@ describe("tapeTitle", () => {
 describe("tapeFacts", () => {
   it("says what the track sheet says", () => {
     expect(tapeFacts('root = Song("He said \\"no\\", 3", 92, "F#", "dorian", 24, [')).toBe("F# dorian, 92 BPM, 24 bars");
+    expect(tapeFacts('root = Song("Midnight", 88, "D", "Harmonic-Minor", 16, [')).toBe("D Harmonic-Minor, 88 BPM, 16 bars");
     expect(tapeFacts(tape().program)).toMatch(/^A minor, \d+ BPM, 8 bars$/);
   });
 
