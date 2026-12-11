@@ -30,7 +30,10 @@ function section(req: ComposeRequest, piano?: string): string[] {
 }
 const refusal = (code: string) => Object.assign(new Error(`refused: ${code}`), { status: 429, code });
 
-type Reply = string[] | Error | ((req: ComposeRequest) => string[] | Error);
+/** A request that is accepted and then never says another word. */
+const STALL = "stall";
+
+type Reply = typeof STALL | string[] | Error | ((req: ComposeRequest) => string[] | Error);
 
 /** A band on a bench: the test moves the clock and decides what the model answers. */
 function bench() {
@@ -54,7 +57,10 @@ function bench() {
   async function* compose(req: ComposeRequest, signal: AbortSignal) {
     calls.push({ req, signal });
     const next = replies.shift();
-    const reply = typeof next === "function" ? next(req) : (next ?? (req.mode === "new" ? opening() : section(req)));
+    if (next === STALL) {
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    }
+    const reply = typeof next === "function" ? next(req) : next === STALL ? [] : (next ?? (req.mode === "new" ? opening() : section(req)));
     if (state.writeMs) await new Promise((r) => setTimeout(r, state.writeMs));
     if (reply instanceof Error) throw reply;
     for (let i = 0; i < reply.length; i++) {
@@ -108,6 +114,37 @@ describe("opening a song", () => {
     b.replies.push(answer([1, 2, 3, 4].flatMap((bar) => barLines(bar)), KNOBS));
     await b.session.compose("sad");
     expect(b.bars()).toEqual([1, 2]);
+  });
+
+  it("writes on from bar 2 when the opening has only one bar", async () => {
+    const b = bench();
+    b.replies.push(answer(barLines(1), KNOBS));
+    await b.session.compose("sad");
+    expect(b.session.state).toBe("playing");
+    expect(b.session.header!.bars).toBe(1);
+    await b.playTo(2);
+    expect(b.modes()[1]).toBe("next 2-3");
+  });
+
+  it("gives the reason when a request is refused after a song that failed", async () => {
+    const b = bench();
+    b.replies.push([`${HEADER}, ${KNOBS}, [\n`, "])\n"], [`${HEADER}, ${KNOBS}, [\n`, "])\n"]);
+    await b.session.compose("sad");
+    expect(b.session.error).toMatchObject({ code: "empty" });
+    b.replies.push(refusal("quota"));
+    await b.session.compose("happy");
+    expect(b.session.state).toBe("error");
+    expect(b.session.error).toMatchObject({ code: "quota" });
+  });
+
+  it("gives up on an opening that never arrives", async () => {
+    const b = bench();
+    b.replies.push(STALL);
+    const done = b.session.compose("sad");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+    expect(b.session.state).toBe("error");
+    expect(b.session.error).toMatchObject({ code: "network" });
   });
 
   it("asks once more when only the drums turn up, and takes a second drum solo as meant", async () => {
@@ -335,6 +372,79 @@ describe("writing while it plays", () => {
     session.dispose();
   });
 
+  it("asks again when the answer is for other bars than the ones it was asked for", async () => {
+    for (const wrong of [1, 9]) {
+      const b = bench();
+      await b.session.compose("sad");
+      b.replies.push(answer([...barLines(wrong), ...barLines(wrong + 1)]));
+      await b.playTo(6);
+      expect(b.timeline.completeThroughBar).toBe(2); // the band holds on instead of going quiet
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(b.modes()).toEqual(["new", "next 3-4", "next 3-4"]);
+      expect(b.bars()).toEqual([1, 2, 3, 4]);
+      b.session.dispose();
+    }
+  });
+
+  it("writes on from where a short answer stopped", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(answer([...barLines(3), DRUMS(4)]));
+    await b.playTo(6);
+    expect(b.timeline.completeThroughBar).toBe(3);
+    expect(b.session.header!.bars).toBe(3);
+    await b.playTo(9.5);
+    expect(b.modes().at(-1)).toBe("next 4-5");
+    expect(b.piano(4)).toEqual([69]);
+  });
+
+  it("takes a note held over the next bar, and bars of drums alone, as written", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(answer([...barLines(3), 'Note("bass", "E2", 3, 1, 8)']));
+    await b.playTo(6);
+    expect(b.timeline.completeThroughBar).toBe(4);
+    b.replies.push(answer([DRUMS(5), DRUMS(6)]));
+    await b.playTo(14);
+    expect(b.timeline.completeThroughBar).toBe(6);
+  });
+
+  it("gives up on an answer that stalls, and asks again", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(STALL);
+    await b.playTo(6);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(b.calls[1].signal.aborted).toBe(true);
+    expect(b.modes().length).toBeGreaterThan(2);
+    expect(b.session.live).toBe(true);
+    expect(b.timeline.completeThroughBar).toBeGreaterThan(2);
+  });
+
+  it("forgets a refused song once its own bars run out, or the listener lets it go", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push(refusal("quota"));
+    await b.session.compose("happy");
+    expect(b.session.retryPrompt).toBe("happy");
+    b.replies.push(refusal("quota"));
+    await b.playTo(6);
+    expect(b.session.retryPrompt).toBeNull(); // a key now takes "sad" further
+
+    const c = bench();
+    await c.session.compose("sad");
+    c.replies.push(refusal("quota"));
+    await c.session.compose("happy");
+    c.session.letGo();
+    expect(c.session.retryPrompt).toBeNull();
+
+    const d = bench();
+    d.replies.push(refusal("quota"));
+    await d.session.compose("happy");
+    d.session.letGo();
+    expect(d.session.retryPrompt).toBe("happy"); // nothing else is playing
+  });
+
   it("stops asking at once when the free bars are used up", async () => {
     const b = bench();
     await b.session.compose("sad");
@@ -416,6 +526,33 @@ describe("steering", () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(b.calls[2].req).toMatchObject({ direction: "faster", fromBar: 3, toBar: 4 });
     expect(b.bars()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("lets a request finish when there is no time left to start it over, however often the listener speaks", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.writeMs = 1200;
+    await b.playTo(6.5);
+    for (const beat of [7.2, 8.4]) {
+      b.state.beat = beat;
+      b.session.steer(`again at ${beat}`);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(b.modes()).toEqual(["new", "next 3-4"]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(b.bars()).toEqual([1, 2, 3, 4]);
+    await b.playTo(13);
+    expect(b.calls.at(-1)!.req.direction).toBe("again at 8.4");
+  });
+
+  it("drops the instruments the new bars leave out", async () => {
+    const b = await playing();
+    b.replies.push((req) => answer(Array.from({ length: req.toBar! - req.fromBar! + 1 }, (_, i) => `Chord("Bb", ${req.fromBar! + i}, 1, 4)`)));
+    b.session.steer("only guitar");
+    await b.settle();
+    const heard = (bar: number) => [...new Set(b.timeline.window((bar - 1) * 4, bar * 4).map((e) => e.instrument))].sort();
+    expect(heard(1)).toEqual(["bass", "drums", "guitar", "piano"]);
+    expect([2, 3, 4].map(heard)).toEqual([["guitar"], ["guitar"], ["guitar"]]);
   });
 
   it("keeps the written bars when the replacement fails", async () => {

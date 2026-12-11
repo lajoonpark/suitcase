@@ -14,7 +14,7 @@ vi.mock("@/server/openrouter", async (importOriginal) => ({
 }));
 
 import { UpstreamError } from "@/server/openrouter";
-import { recordSpend, todayKey } from "@/server/quota";
+import { addSpend, todayKey, TYPICAL_COST_USD } from "@/server/quota";
 import { POST } from "./route";
 
 const BYOK = "sk-or-v1-visitor-secret-123";
@@ -101,7 +101,7 @@ describe("POST /api/compose", () => {
   });
 
   it("closes the free tier once the daily spend cap is reached", async () => {
-    await recordSpend(fake, todayKey(), 5.01);
+    await addSpend(fake, todayKey(), 5.01);
     const res = await POST(request({ mode: "new", prompt: "sad" }));
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ code: "free_tier_closed" });
@@ -114,6 +114,15 @@ describe("POST /api/compose", () => {
     });
     await (await POST(request({ mode: "new", prompt: "sad" }))).text();
     await vi.waitFor(async () => expect(Number(await fake.get(`spend:${todayKey()}`))).toBeCloseTo(0.25));
+  });
+
+  it("counts a request that is cancelled before its cost is known, but not one that never started", async () => {
+    const spent = async () => Number(await fake.get(`spend:${todayKey()}`));
+    await (await POST(request({ mode: "new", prompt: "sad" }))).text(); // no usage arrives
+    expect(await spent()).toBeCloseTo(TYPICAL_COST_USD);
+    streamCompletion.mockRejectedValue(new UpstreamError(500, "OpenRouter responded 500"));
+    await POST(request({ mode: "new", prompt: "sad" }));
+    await vi.waitFor(async () => expect(await spent()).toBeCloseTo(TYPICAL_COST_USD));
   });
 
   it("reports a rejected visitor key as bad_key", async () => {

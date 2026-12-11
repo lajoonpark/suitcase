@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import { Timeline } from "@/music/timeline";
 import { AudioEngine } from "./engine";
@@ -12,7 +12,11 @@ const tone = vi.hoisted(() => {
     seconds: 0,
     ticks: 0,
     bpm: { value: 120, rampTo: vi.fn(), getValueAtTime: () => 120 },
-    scheduleRepeat: () => 1,
+    tick: (() => {}) as (time: number) => void,
+    scheduleRepeat(fn: (time: number) => void) {
+      transport.tick = fn;
+      return 1;
+    },
     clear() {},
     cancel() {},
     stop() {
@@ -92,5 +96,45 @@ describe("AudioEngine tempo", () => {
     expect(rampTo).toHaveBeenCalledTimes(1);
     engine.setMix(NEUTRAL_MIX);
     expect(rampTo).toHaveBeenLastCalledWith(120, 0.3);
+  });
+});
+
+describe("AudioEngine at the end of a song", () => {
+  beforeEach(() => {
+    tone.clock.time = 10;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function nearEnd() {
+    const engine = new AudioEngine();
+    await engine.preload();
+    const timeline = new Timeline();
+    timeline.markStreamPosition(0, true);
+    const ended = vi.fn();
+    engine.setOnEnded(ended);
+    engine.play(timeline, header);
+    await engine.preload();
+    tone.clock.time = 17; // two bars and the lead-in take 6 s
+    tone.transport.tick(17.05);
+    return { engine, timeline, ended };
+  }
+
+  it("says so without waiting for the screen, so a tab in the background hears it too", async () => {
+    const { engine, ended } = await nearEnd(); // this fake Tone has no Draw at all
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(engine.isPlaying()).toBe(false);
+    expect(engine.nowBeat()).toBeGreaterThan(8);
+  });
+
+  it("leaves a song alone that was put on in that moment", async () => {
+    const { engine, timeline, ended } = await nearEnd();
+    engine.play(timeline, header);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ended).not.toHaveBeenCalled();
+    expect(engine.isPlaying()).toBe(true);
   });
 });

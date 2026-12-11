@@ -111,11 +111,13 @@ export function SuitcaseApp() {
   const closeKeyDialog = () => {
     setManualKeyDialog(false);
     if (problem) setDismissed(problem);
+    session.letGo();
   };
 
   const keySaved = () => {
+    const refused = session.retryPrompt;
     closeKeyDialog();
-    if (session.retryPrompt) compose(session.retryPrompt);
+    if (refused) compose(refused);
     else if (session.notice) keepGoing();
   };
 

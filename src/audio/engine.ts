@@ -273,11 +273,14 @@ export class AudioEngine implements PlaybackEngine {
     } else if (beat >= this.endBeat() + 0.5) {
       this.playing = false;
       this.restBeat = beat;
-      Tone.getDraw().schedule(() => {
+      // A plain timer: Tone's Draw skips its callbacks while the tab is in the background.
+      const token = this.playToken;
+      setTimeout(() => {
+        if (token !== this.playToken) return; // another song is on by now
         this.stop();
         this.restBeat = beat; // stay past the end, so the glass is clear until it is played again
         this.endedListener?.();
-      }, time);
+      }, Math.max(0, time - Tone.immediate()) * 1000);
     }
   }
 

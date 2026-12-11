@@ -7,7 +7,7 @@ import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
-import type { SongHeader } from "@/music/types";
+import type { NoteEvent, SongHeader } from "@/music/types";
 
 /** Wait this long after the last knob release before asking for new bars. */
 export const STEER_DEBOUNCE_MS = 600;
@@ -22,6 +22,8 @@ const TOO_LATE_SEC = 0.5;
 const POLL_MS = 100;
 const RETRY_MS = 800;
 const MAX_TRIES = 3;
+/** An answer that says nothing for this long has stalled. */
+const STALL_MS = 8000;
 const ENDING_BARS = 2;
 
 /** Failures that asking again won't fix. */
@@ -90,6 +92,40 @@ function toSessionError(err: unknown): SessionError {
 
 function knobKey(knobs: { label: string; value: number }[]): string {
   return JSON.stringify(knobs.map((k) => [k.label, k.value]));
+}
+
+/**
+ * The last bar between `fromBar` and `toBar` that these notes cover, or 0.
+ * Held notes count for the bars they sound in. Drums only count when there is
+ * nothing else: a drum line that runs on past the tune is not a written bar.
+ */
+function lastBarCovered(events: NoteEvent[], fromBar: number, toBar: number): number {
+  const pitched = events.filter((e) => e.instrument !== "drums");
+  let last = 0;
+  for (const e of pitched.length ? pitched : events) {
+    const bar = barOf(e.startBeat);
+    if (bar >= fromBar && bar <= toBar) last = Math.max(last, Math.min(toBar, barOf(e.startBeat + e.lengthBeats - 0.01)));
+  }
+  return last;
+}
+
+/** The model's answer, broken off as a dropped connection when it stalls. */
+async function* untilStalled(compose: ComposeFn, req: ComposeRequest, signal: AbortSignal): AsyncGenerator<string> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  let timer = setTimeout(stop, STALL_MS);
+  try {
+    for await (const chunk of compose(req, controller.signal)) {
+      clearTimeout(timer);
+      yield chunk;
+      timer = setTimeout(stop, STALL_MS);
+    }
+    if (controller.signal.aborted) throw new Error("The answer stalled.");
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 const subscriber = (set: Set<Listener>) => (fn: Listener) => {
@@ -200,14 +236,18 @@ export class SongSession {
         if (knobsFinal) this.settledKnobs = knobKey(program.knobs);
       }
       timeline.add(expandAll(program).filter((e) => barOf(e.startBeat) <= OPENING_BARS));
-      timeline.markStreamPosition(done ? OPENING_BARS + 1 : Math.min(streamBar(program), OPENING_BARS + 1), false);
+      const covered = lastBarCovered(timeline.all(), 1, OPENING_BARS);
+      timeline.markStreamPosition(done ? covered + 1 : Math.min(streamBar(program), covered + 1), false);
       const playable = timeline.all().some((e) => e.instrument !== "drums") || (lastTry && timeline.all().length > 0);
       if (!playing && this.header && timeline.completeThroughBar >= 1 && playable) {
         playing = true;
         engine.play(timeline, this.header);
       }
       this.show(1, OPENING_BARS, this.source, done);
-      if (done) this.remember(program, 1, OPENING_BARS);
+      if (done && playing) {
+        this.setBars(covered);
+        this.remember(program, 1, covered);
+      }
     };
 
     try {
@@ -217,7 +257,7 @@ export class SongSession {
         if (lastTry) begin();
         const askedAt = performance.now();
         try {
-          for await (const chunk of compose({ mode: "new", prompt }, controller.signal)) {
+          for await (const chunk of untilStalled(compose, { mode: "new", prompt }, controller.signal)) {
             if (controller.signal.aborted) return;
             if (!started) begin();
             this.source += chunk;
@@ -252,7 +292,7 @@ export class SongSession {
         this.setBars(Math.max(1, timeline.completeThroughBar));
         this.remember(parseProgram(this.source, true), 1, this.header!.bars);
         this.goLive();
-      } else if (!started && previousState && previousState !== "streaming") {
+      } else if (!started && previousState === "playing") {
         this.state = previousState; // the song that was playing goes on as before
         this.notice = error;
       } else {
@@ -322,6 +362,11 @@ export class SongSession {
     this.changed();
   }
 
+  /** The listener waved away a refused song: what plays now is their song again. */
+  letGo(): void {
+    if (this.state !== "error") this.retryPrompt = null;
+  }
+
   /** The page is going away: nothing more is written. */
   dispose(): void {
     this.composeAbort?.abort();
@@ -348,6 +393,9 @@ export class SongSession {
     this.live = false;
     this.resumeAtBar = null;
     this.stopPump();
+    // Bars that were planned but never written are not part of the song.
+    const through = this.deps.timeline.completeThroughBar;
+    if (this.header && through < this.header.bars) this.setBars(through);
     this.deps.timeline.markStreamPosition(0, true);
   }
 
@@ -390,8 +438,10 @@ export class SongSession {
   private writeAgain(): void {
     const { timeline, engine } = this.deps;
     const current = this.section;
-    if (current?.landed) {
-      this.steerNext = true; // it is nearly done; go over it right after
+    // Nearly done, or no time left to start over: let it finish and go over it right after.
+    const startOverBy = current ? (current.fromBar - 1) * BEATS_PER_BAR - this.beatsIn(this.writingSec + TOO_LATE_SEC) : 0;
+    if (current && (current.landed || (engine.isPlaying() && engine.nowBeat() > startOverBy))) {
+      this.steerNext = true;
       return;
     }
     if (current) {
@@ -417,6 +467,9 @@ export class SongSession {
     const knobs = this.knobValues();
     this.settledKnobs = knobKey(knobs);
     const seen = new Set<string>();
+    const arrived: NoteEvent[] = [];
+    /** The last bar with music in it so far. An answer for other bars, or a short one, leaves the rest unwritten. */
+    let covered = 0;
     let text = "";
     let program: ParsedProgram = parseProgram("", false);
 
@@ -429,14 +482,14 @@ export class SongSession {
         return true;
       });
       if (fresh.length) {
-        if (!section.landed) {
-          section.landed = true;
-          if (toBar > this.header!.bars) this.setBars(toBar);
-        }
+        section.landed = true;
+        arrived.push(...fresh);
+        covered = lastBarCovered(arrived, fromBar, toBar);
+        if (covered > this.header!.bars) this.setBars(covered);
         if (rewrite) rewrite.add(fresh);
         else timeline.add(fresh);
       }
-      const position = done ? toBar + 1 : Math.min(streamBar(program), toBar + 1);
+      const position = done ? covered + 1 : Math.min(streamBar(program), covered + 1);
       // Never backwards: bars being replaced are complete as they are.
       if (position - 1 > timeline.completeThroughBar) timeline.markStreamPosition(position, false);
       this.show(fromBar, toBar, text, done);
@@ -453,7 +506,7 @@ export class SongSession {
         fromBar,
         toBar,
       };
-      for await (const chunk of compose(request, signal)) {
+      for await (const chunk of untilStalled(compose, request, signal)) {
         if (signal.aborted) break;
         text += chunk;
         absorb(false);
@@ -462,12 +515,10 @@ export class SongSession {
         rewrite?.abort();
         return;
       }
-      if (expandAll(parseProgram(text, true)).length === 0) {
-        throw Object.assign(new Error("The band lost its place."), { status: 0, code: "empty" });
-      }
       absorb(true);
-      rewrite?.commit();
-      this.remember(program, fromBar, toBar);
+      if (!covered) throw Object.assign(new Error("The band lost its place."), { status: 0, code: "empty" });
+      rewrite?.commit(covered);
+      this.remember(program, fromBar, covered);
       this.tries = 0;
       this.writingSec = (this.writingSec + (performance.now() - askedAt) / 1000) / 2;
       this.section = null;
@@ -483,6 +534,7 @@ export class SongSession {
       this.tries++;
       if (REFUSALS.has(error.code) || this.tries >= MAX_TRIES) {
         this.notice = error;
+        this.retryPrompt = null; // a key now takes this song further, not one refused before it
         this.finish();
       }
     }

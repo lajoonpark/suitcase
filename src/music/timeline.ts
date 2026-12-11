@@ -12,7 +12,8 @@ export interface FadingEvent {
 
 export interface RewriteSession {
   add(events: NoteEvent[]): void;
-  commit(): void;
+  /** The rewrite is whole: instruments it leaves out of the bars up to `throughBar` go quiet there. */
+  commit(throughBar?: number): void;
   abort(): void;
 }
 
@@ -82,7 +83,7 @@ export class Timeline {
   /**
    * Rewrite bars from `fromBar` on without a gap: new events are buffered per
    * (bar, instrument) and swapped in once the stream has moved past that bar
-   * for that instrument, or on commit. Anything not rewritten keeps playing.
+   * for that instrument, or on commit. Bars not rewritten keep playing.
    */
   beginRewrite(fromBar: number): RewriteSession {
     const buffer = new Map<string, NoteEvent[]>();
@@ -132,9 +133,17 @@ export class Timeline {
         }
         if (changed) this.changed();
       },
-      commit: () => {
+      commit: (throughBar = 0) => {
         if (!open) return;
         open = false;
+        const rewritten = new Set([...swapped, ...buffer.keys()].map((key) => Number(key.split("|")[0])));
+        for (const bar of rewritten) {
+          if (bar > throughBar) continue;
+          for (const { instrument } of this.eventsInBar(bar)) {
+            const key = keyOf(bar, instrument);
+            if (!swapped.has(key) && !buffer.has(key)) buffer.set(key, []);
+          }
+        }
         const keys = [...buffer.keys()];
         keys.forEach(swap);
         if (keys.length) this.changed();

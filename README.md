@@ -6,7 +6,7 @@ Type a feeling ("a sad, lonely melody that will make me sad"). An AI band makes 
 
 **It really is live.** The song is not written first and played back. The AI writes two to four bars at a time, and the next ones are only asked for when the band is a few seconds away from needing them. The paper tape at the top prints the AI's own OpenUI Lang, character for character, as it streams in. See `check()` and `write()` in [`src/song/session.ts`](src/song/session.ts).
 
-**You're in the studio with them.** You sit at the mixing desk and look through the glass at the band. Strings shake, drums jump and piano keys go down on the notes you hear, and the desk's needles follow each instrument. The light follows the song: warm lamps for most songs, blue moonlight for minor ones, more fog as you add space. It works on phones, from the keyboard, and with reduced motion.
+**You're in the studio with them.** You sit at the mixing desk and look through the glass at the band. Strings shake, drums jump and piano keys go down on the notes you hear, and the desk's needles follow each instrument. The light follows the song: warm lamps for most songs, blue moonlight for minor ones, more fog as you add space. It works on phones and from the keyboard.
 
 Built for OpenUI's **Burn the Chat** buildathon (Application track). The model answers in [OpenUI Lang](https://openui.com/docs/openui-lang): the song header and knobs are visible OpenUI components, and every note is an OpenUI component that draws nothing and lands on a shared timeline instead.
 

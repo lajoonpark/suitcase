@@ -301,13 +301,13 @@
 }
 
 /* Small laptops: the knobs need the room more than the edges do. */
-@media (max-width: 1220px) {
+@media (max-width: 1380px) {
   .desk {
     padding-inline: 10px;
   }
 
   .console {
-    grid-template-columns: 282px minmax(0, 1fr) 244px 196px;
+    grid-template-columns: minmax(282px, 25%) minmax(0, 1fr) 244px 196px;
   }
 
   .console > * {
@@ -320,6 +320,17 @@
 }
 
 /* Phones and tablets: the desk scrolls under the glass. Prompt and knobs first, then faders and meters. */
+/* Short laptops: a long message must not push the buttons off the desk. */
+@media (max-height: 740px) {
+  .console > * {
+    padding-block: 12px 22px;
+  }
+
+  .talk {
+    gap: 6px;
+  }
+}
+
 @media (max-width: 1100px), (max-height: 560px) {
   .desk {
     flex: 1 1 0;

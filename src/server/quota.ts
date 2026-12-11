@@ -75,15 +75,25 @@ export function dailyCapUsd(): number {
   return Number.isFinite(cap) && cap >= 0 ? cap : 5;
 }
 
-export async function freeTierOpen(redis: QuotaRedis, today: string, capUsd = dailyCapUsd()): Promise<boolean> {
-  const spent = Number((await redis.get<number | string>(`spend:${today}`)) ?? 0);
-  return spent < capUsd;
+/**
+ * What a request usually costs (docs/model-benchmark.md measured $0.0012). The
+ * real cost comes with the last chunk, so a cancelled request never reports it.
+ */
+export const TYPICAL_COST_USD = 0.0015;
+
+/** Correct today's spend, up or down. Returns the new total. */
+export async function addSpend(redis: QuotaRedis, today: string, usd: number): Promise<number> {
+  const total = Number(await redis.incrbyfloat(`spend:${today}`, usd));
+  await redis.expire(`spend:${today}`, TTL_SECONDS);
+  return total;
 }
 
-export async function recordSpend(redis: QuotaRedis, today: string, usd: number): Promise<void> {
-  if (!(usd > 0)) return;
-  await redis.incrbyfloat(`spend:${today}`, usd);
-  await redis.expire(`spend:${today}`, TTL_SECONDS);
+/** Set a request's usual cost aside before it is made. False, with nothing set aside, when the day's cap is reached. */
+export async function reserveSpend(redis: QuotaRedis, today: string, capUsd = dailyCapUsd()): Promise<boolean> {
+  const before = (await addSpend(redis, today, TYPICAL_COST_USD)) - TYPICAL_COST_USD;
+  if (before < capUsd) return true;
+  await addSpend(redis, today, -TYPICAL_COST_USD);
+  return false;
 }
 
 let client: QuotaRedis | null = null;

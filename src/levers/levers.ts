@@ -42,10 +42,11 @@ const FADER_RANGE: Record<Lever, [number, number]> = {
   density: [-1, 0],
 };
 
-/** Where a setting ends up: the knobs plus the fader, kept within its range. */
+const inRange = (lever: Lever, x: number) => Math.min(FADER_RANGE[lever][1], Math.max(FADER_RANGE[lever][0], x)) + 0;
+
+/** Where a setting ends up: what the knobs can do to it plus the fader, kept within its range. */
 function setting(lever: Lever, sum: number, trim: number): number {
-  const [low, high] = FADER_RANGE[lever];
-  return Math.min(high, Math.max(low, sum + trim)) + 0;
+  return inRange(lever, inRange(lever, sum) + trim);
 }
 
 /** Where a fader stands, 0 (bottom) to 1 (top). */
@@ -57,7 +58,7 @@ export function faderPosition(lever: Lever, knobs: KnobSpec[], trims: Trims): nu
 /** The adjustment that puts a fader at `position` with the knobs where they are. */
 export function trimFor(lever: Lever, position: number, knobs: KnobSpec[]): number {
   const [low, high] = FADER_RANGE[lever];
-  return low + Math.min(1, Math.max(0, position)) * (high - low) - leverSums(knobs)[lever];
+  return low + Math.min(1, Math.max(0, position)) * (high - low) - inRange(lever, leverSums(knobs)[lever]);
 }
 
 /** Turn the current controls into mix settings the audio engine understands, without the AI. */

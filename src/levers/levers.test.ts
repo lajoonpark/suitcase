@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ev, k } from "@/test/helpers";
-import { LEVERS } from "@/music/types";
+import { LEVERS, type KnobSpec } from "@/music/types";
 import {
   applyLevers,
   faderPosition,
@@ -132,5 +132,17 @@ describe("parkedFaders", () => {
 
   it("parks nothing before there is a song", () => {
     expect(parkedFaders([])).toEqual({});
+  });
+});
+
+describe("a fader with a one-way range", () => {
+  const knob = (lever: string, value: number): KnobSpec => ({ kind: "knob", label: "k", levers: parseLevers(`${lever}:+`), value });
+
+  it("stays where it was put while a knob moves through the part it can't use", () => {
+    const swing = { ...NO_TRIMS, swing: trimFor("swing", 0, [knob("swing", 0)]) };
+    expect(faderPosition("swing", [knob("swing", 50)], swing)).toBe(0);
+    expect(applyLevers([knob("swing", 50)], swing).swing).toBe(0);
+    const density = { ...NO_TRIMS, density: trimFor("density", 1, [knob("density", 100)]) };
+    expect(faderPosition("density", [knob("density", 50)], density)).toBe(1);
   });
 });
