@@ -55,6 +55,7 @@ async function gateFor(req: Request, setCookie?: string): Promise<Gate> {
 }
 
 interface Host {
+  name: string;
   apiKey: string;
   model: string;
   stream: (opts: StreamCompletionOptions) => Promise<ReadableStream<string>>;
@@ -65,10 +66,10 @@ function hosts(): Host[] {
   const list: Host[] = [];
   const { NEBIUS_API_KEY, NEBIUS_MODEL, OPENROUTER_API_KEY, SUITCASE_MODEL } = process.env;
   if (NEBIUS_API_KEY) {
-    list.push({ apiKey: NEBIUS_API_KEY, model: NEBIUS_MODEL || nebius.NEBIUS_DEFAULT_MODEL, stream: nebius.streamCompletion });
+    list.push({ name: "Nebius", apiKey: NEBIUS_API_KEY, model: NEBIUS_MODEL || nebius.NEBIUS_DEFAULT_MODEL, stream: nebius.streamCompletion });
   }
   if (OPENROUTER_API_KEY) {
-    list.push({ apiKey: OPENROUTER_API_KEY, model: SUITCASE_MODEL || openrouter.DEFAULT_MODEL, stream: openrouter.streamCompletion });
+    list.push({ name: "OpenRouter", apiKey: OPENROUTER_API_KEY, model: SUITCASE_MODEL || openrouter.DEFAULT_MODEL, stream: openrouter.streamCompletion });
   }
   return list;
 }
@@ -127,6 +128,8 @@ export async function POST(req: Request): Promise<Response> {
     } catch (err) {
       lastErr = err;
       if (!(err instanceof UpstreamError)) turnedDown = false;
+      // Only the status or the error's kind: a message from fetch could carry request details.
+      console.warn(`[compose] ${host.name} failed: ${err instanceof UpstreamError ? err.status : (err as Error)?.name}`);
       if (req.signal.aborted) break; // the visitor left: don't ask the next host
     }
   }

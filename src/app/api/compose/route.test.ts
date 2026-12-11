@@ -165,6 +165,14 @@ describe("POST /api/compose", () => {
       expect(streamCompletion.mock.calls[0][0]).toMatchObject({ apiKey: "server-key", model: DEFAULT_MODEL });
     });
 
+    it("logs which host failed, by status only and never with the key", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      nebiusCompletion.mockRejectedValue(new UpstreamError(400, "Nebius responded 400"));
+      await (await POST(request({ mode: "new", prompt: "sad" }))).text();
+      expect(warn).toHaveBeenCalledWith("[compose] Nebius failed: 400");
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("nebius-key");
+    });
+
     it("falls back to OpenRouter when Nebius can't be reached", async () => {
       nebiusCompletion.mockRejectedValue(new TypeError("fetch failed"));
       const res = await POST(request({ mode: "new", prompt: "sad" }));
