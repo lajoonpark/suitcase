@@ -230,6 +230,7 @@ a {
   font-family: var(--font-hand), cursive;
   font-size: 17px;
   line-height: 1.02;
+  overflow-wrap: anywhere;
   transform: rotate(-1.4deg);
 }
 

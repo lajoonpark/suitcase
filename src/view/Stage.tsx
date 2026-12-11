@@ -111,7 +111,7 @@ function drawFrame(
   const placeOf = (e: NoteEvent): Rect | null => {
     const rect = e.instrument === "drums" ? drumRect(e, now, beatsVisible, fallHeight, pads) : noteRect(e, now, beatsVisible, fallHeight, keys);
     if (!rect) return null;
-    const inset = e.instrument === "drums" ? 6 : 1.5;
+    const inset = e.instrument === "drums" ? Math.min(6, rect.w * 0.12) : 1.5;
     return { x: rect.x + inset, y: rect.y, w: Math.max(2, rect.w - inset * 2), h: Math.max(2, rect.h - 1) };
   };
 
@@ -236,10 +236,14 @@ function drawFrame(
     ctx.fill();
   }
 
-  // Drum pads
+  // Drum pads. On a phone they are too narrow for their names, which then all turn on their side.
+  const narrowest = Math.min(...[...pads.values()].map((lane) => lane.w));
+  ctx.font = `${Math.max(14, Math.min(20, narrowest / 3.2))}px ${palette.labelFont}`;
+  const sideways = Object.values(PAD_LABELS).some((label) => ctx.measureText(label).width > narrowest * 0.84 - 6);
   for (const [midi, lane] of pads) {
     const level = litPads.get(midi) ?? 0;
-    const pad = { x: lane.x + 4, y: kbTop, w: lane.w - 8, h: kbH };
+    const margin = Math.min(4, lane.w * 0.08);
+    const pad = { x: lane.x + margin, y: kbTop, w: lane.w - margin * 2, h: kbH };
     ctx.fillStyle = palette.pad;
     roundRect(ctx, pad, 10);
     ctx.fill();
@@ -253,10 +257,13 @@ function drawFrame(
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = level > 0 ? palette.ink : palette.paper;
-    ctx.font = `${Math.max(14, Math.min(20, lane.w / 3.2))}px ${palette.labelFont}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(PAD_LABELS[midi] ?? "", pad.x + pad.w / 2, pad.y + pad.h / 2);
+    ctx.save();
+    ctx.translate(pad.x + pad.w / 2, pad.y + pad.h / 2);
+    if (sideways) ctx.rotate(-Math.PI / 2);
+    ctx.fillText(PAD_LABELS[midi] ?? "", 0, 0);
+    ctx.restore();
     ctx.globalAlpha = 1;
   }
 }

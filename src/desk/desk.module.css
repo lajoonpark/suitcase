@@ -147,7 +147,7 @@
 }
 
 .fader[data-parked] .faderLabel {
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 /* A scrap of paper over the faders, so the reason fits. */
@@ -298,4 +298,106 @@
   fill: var(--mustard);
   stroke: var(--ink);
   stroke-width: 3;
+}
+
+/* Small laptops: the knobs need the room more than the edges do. */
+@media (max-width: 1220px) {
+  .desk {
+    padding-inline: 10px;
+  }
+
+  .console {
+    grid-template-columns: 282px minmax(0, 1fr) 244px 196px;
+  }
+
+  .console > * {
+    padding-inline: 12px;
+  }
+
+  .console > .faderBay {
+    padding-inline: 6px;
+  }
+}
+
+/* Phones and tablets: the desk scrolls under the glass. Prompt and knobs first, then faders and meters. */
+@media (max-width: 1100px), (max-height: 560px) {
+  .desk {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mustard) transparent;
+  }
+
+  .desk::after {
+    display: none;
+  }
+
+  .console {
+    height: auto;
+    min-height: 100%;
+    grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+    grid-template-rows: auto;
+    border-width: 0;
+  }
+
+  .console > * {
+    padding: 14px 14px 18px;
+  }
+
+  .console > .faderBay,
+  .console > .machine {
+    border-top: 3px solid rgba(31, 20, 16, 0.55);
+  }
+
+  .console > .faderBay {
+    border-left: 0;
+  }
+
+  .song {
+    overflow: visible;
+  }
+
+  .faders {
+    height: 220px;
+  }
+
+  .track {
+    width: 40px; /* a thumb's worth */
+  }
+
+  .meters {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-height: 560px) and (min-width: 600px) {
+  .console > * {
+    padding-block: 9px 14px;
+  }
+
+  .talk {
+    gap: 6px;
+  }
+}
+
+/* Upright phones: one column. (A phone with its keyboard open is short, but no wider for it.) */
+@media (max-width: 599px), (max-width: 700px) and (min-height: 561px) {
+  .console {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .console > * + * {
+    border-left: 0;
+    border-top: 3px solid rgba(31, 20, 16, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cap {
+    transition: none;
+  }
 }

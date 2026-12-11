@@ -129,12 +129,6 @@
   font-weight: 600;
 }
 
-@media (max-width: 900px) {
-  .ticker {
-    display: none;
-  }
-}
-
 .glass {
   position: relative;
   flex: 1;
@@ -313,7 +307,7 @@
 }
 
 .quietButton:disabled {
-  opacity: 0.55;
+  opacity: 0.7;
   cursor: default;
 }
 
@@ -481,4 +475,206 @@
 .dialogActions .linkButton {
   margin-right: auto;
   color: var(--ink);
+}
+
+/*
+ * Phones and tablets. The band stays put and the desk scrolls under it (see
+ * desk.module.css for the panels). Phones lying down are short, so height counts too.
+ */
+@media (max-width: 1100px), (max-height: 560px) {
+  .beam {
+    gap: 10px;
+    height: 42px;
+    padding: 0 12px;
+    border-bottom-width: 3px;
+  }
+
+  .wordmark {
+    font-size: 24px;
+  }
+
+  .tagline {
+    flex: 0 0 auto;
+    padding-top: 4px;
+    font-size: 16px;
+  }
+
+  .recording {
+    gap: 6px;
+    padding: 4px 9px 4px 7px;
+    font-size: 15px;
+  }
+
+  .ticker {
+    height: 26px;
+    margin: 0 4px;
+  }
+
+  .glass {
+    flex: 0 0 auto;
+    height: max(176px, 38dvh, min(46dvh, 36vw));
+  }
+
+  .emptyState {
+    gap: 14px;
+    padding: 10px 10px 0;
+  }
+
+  .emptyTitle {
+    padding: 4px 14px 6px;
+    border-width: 3px;
+    font-size: 19px;
+  }
+
+  .examples {
+    flex-wrap: nowrap;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .examples li {
+    flex: 0 1 200px;
+    min-width: 0;
+  }
+
+  .exampleNote {
+    width: 100%;
+    min-height: 52px;
+    padding: 13px 8px 8px;
+    font-size: 16px;
+  }
+
+  .exampleNote::before {
+    width: 44px;
+    height: 16px;
+    margin-left: -22px;
+  }
+
+  .transport {
+    margin-top: 0;
+  }
+
+  .transport > svg,
+  .promptForm:has(.quietButton):has(.status[data-error]) + .transport > svg {
+    width: 92px;
+  }
+
+  .transport .quietButton {
+    height: 44px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+
+  .promptRow .quietButton {
+    height: 44px;
+  }
+
+  .linkButton {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .panelEmpty {
+    min-height: 96px;
+  }
+}
+
+/* Upright phones: the AI's tape hangs from the beam, over the glass. */
+@media (max-width: 700px) {
+  .ticker {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 6px;
+    right: 6px;
+    margin: 0;
+  }
+
+  .tickerLabel {
+    min-width: 118px;
+    font-size: 15px;
+  }
+
+  .examples {
+    gap: 10px;
+  }
+
+  .exampleNote {
+    min-height: 100px;
+  }
+}
+
+/* Two buttons of one song can share a row when there is no room to stack them. */
+@media (max-width: 1100px), (max-height: 560px) {
+  .transport {
+    grid-template-columns: auto 1fr 1fr;
+  }
+
+  .transport > svg,
+  .transport .quietButton:only-of-type {
+    grid-row: auto;
+  }
+
+  .transport .quietButton:only-of-type {
+    grid-column: span 2;
+  }
+}
+
+/* Phones lying down: everything about talking to the band fits under the glass without scrolling. */
+@media (max-height: 560px) and (min-width: 600px) {
+  .promptForm {
+    gap: 6px;
+  }
+
+  /* The field says what it is for; the words stay for screen readers. */
+  .promptLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .promptInput {
+    height: 40px;
+  }
+
+  .promptRow {
+    row-gap: 6px;
+  }
+
+  .promptRow .button,
+  .promptRow .quietButton,
+  .transport .quietButton {
+    height: 38px;
+    font-size: 15px;
+  }
+
+  .transport > svg,
+  .promptForm:has(.quietButton):has(.status[data-error]) + .transport > svg {
+    width: 76px;
+  }
+}
+
+/* The narrowest phones: the lamp alone says it. */
+@media (max-width: 385px) {
+  .recording {
+    padding: 6px;
+    font-size: 0;
+  }
+
+  .recording::before {
+    width: 16px;
+    height: 16px;
+  }
+
+  .emptyTitle {
+    font-size: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exampleNote,
+  .ticker {
+    transition: none;
+  }
 }
