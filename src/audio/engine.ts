@@ -76,10 +76,12 @@ export class AudioEngine implements PlaybackEngine {
     });
   }
 
-  stop(): void {
+  /** Silence. The clock goes back to the song's start, or past its end, where the glass is clear. */
+  stop(rest: "start" | "end" = "start"): void {
     this.playToken++;
     this.playing = false;
-    this.restBeat = -LEAD_IN_BEATS;
+    // A whole bar past the end, so the glow of the last hit is gone too.
+    this.restBeat = rest === "end" && this.timeline ? this.endBeat() + BEATS_PER_BAR : -LEAD_IN_BEATS;
     if (!this.tone) return;
     const transport = this.tone.getTransport();
     if (this.repeatId !== null) transport.clear(this.repeatId);

@@ -38,7 +38,8 @@ const REFUSALS = new Set(["quota", "free_tier_closed", "bad_key", "no_credits", 
 export interface PlaybackEngine {
   /** Plays from the silent lead-in bar unless told otherwise. */
   play(timeline: Timeline, header: SongHeader, fromBeat?: number): void;
-  stop(): void;
+  /** Rests at the song's start, ready for a new one, unless told to rest past its end. */
+  stop(rest?: "start" | "end"): void;
   nowBeat(): number;
   bpm(): number;
   isPlaying(): boolean;
@@ -463,7 +464,7 @@ export class SongSession {
     this.dropSection();
     this.ending = true;
     this.finish();
-    this.deps.engine.stop();
+    this.deps.engine.stop("end");
     this.changed();
   }
 

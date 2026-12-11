@@ -53,9 +53,9 @@ function bench() {
       state.playing = true;
       state.beat = from;
     }),
-    stop: vi.fn(() => {
+    stop: vi.fn((rest: "start" | "end" = "start") => {
       state.playing = false;
-      state.beat = -4;
+      state.beat = rest === "end" ? Math.max(0, ...timeline.all().map((e) => e.startBeat + e.lengthBeats)) + 4 : -4;
     }),
     nowBeat: vi.fn(() => state.beat),
     bpm: vi.fn(() => 120), // 2 s a bar
@@ -629,6 +629,21 @@ describe("ending a song", () => {
     expect(b.session.live).toBe(false);
     await vi.advanceTimersByTimeAsync(6000);
     expect(b.calls).toHaveLength(2);
+  });
+
+  it("writes on right away when asked to keep going after being stopped", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.session.end();
+    await b.settle();
+    b.session.stopNow();
+    expect(b.engine.stop).toHaveBeenLastCalledWith("end");
+    const asked = b.calls.length;
+    b.session.continue();
+    await b.settle();
+    expect(b.calls.length).toBeGreaterThan(asked);
+    expect(b.modes().at(-1)).toMatch(/^next/);
+    expect(b.state.playing).toBe(true);
   });
 
   it("writes on from the end when asked to keep going, led in by the last bar", async () => {
