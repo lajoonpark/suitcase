@@ -11,12 +11,24 @@ export interface Voice {
   releaseAll(): void;
 }
 
-/** What the instruments play into: a volume for each player, then brightness, space, loudness, and a limiter before the speakers. */
-export interface Rack {
-  inputs: Record<Instrument, ToneAudioNode>;
-  ready: Promise<void>;
+/** One part of the way from the instruments to the speakers. */
+interface Stretch {
   setMix(mix: MixState, rampSec: number): void;
 }
+
+/** A volume for each player, then brightness. */
+interface Channels extends Stretch {
+  inputs: Record<Instrument, ToneAudioNode>;
+}
+
+/** Space, loudness, and a limiter before the speakers. */
+interface Master extends Stretch {
+  input: ToneAudioNode;
+  ready: Promise<void>;
+}
+
+/** What the instruments play into: the channels, then the master. */
+export type Rack = Channels & Omit<Master, "input">;
 
 // Every node is given its context. Left out, Tone takes whichever is global at
 // that moment, and a song being saved as audio has a context of its own.
@@ -37,27 +49,50 @@ export function soften(x: number): number {
   return over <= 0 ? x : Math.sign(x) * (BEND + (1 - BEND) * Math.tanh(over / (1 - BEND)));
 }
 
-export function createRack(tone: ToneModule, context: BaseContext, mix: MixState): Rack {
+/** Everything here only adds up, so an audio file can be made in short takes that are laid over each other. */
+export function createChannels(tone: ToneModule, context: BaseContext, mix: MixState, output: ToneAudioNode): Channels {
+  const filter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 }).connect(output);
+  const drumFilter = new tone.Filter({ context, type: "lowpass", frequency: drumFilterHz(mix.filterHz), rolloff: -12 }).connect(output);
+  const channel = (chair: Instrument, next: ToneAudioNode) => new tone.Gain({ context, gain: gainOf(mix, chair) }).connect(next);
+  const inputs = { piano: channel("piano", filter), guitar: channel("guitar", filter), bass: channel("bass", filter), drums: channel("drums", drumFilter) };
+  return {
+    inputs,
+    setMix(m, rampSec) {
+      filter.frequency.rampTo(m.filterHz, rampSec);
+      drumFilter.frequency.rampTo(drumFilterHz(m.filterHz), rampSec);
+      for (const chair of INSTRUMENTS) inputs[chair].gain.rampTo(gainOf(m, chair), rampSec);
+    },
+  };
+}
+
+/** The limiter and the bend go by how loud the whole band is, so they have to hear all of it at once. */
+export function createMaster(tone: ToneModule, context: BaseContext, mix: MixState): Master {
   const volume = new tone.Volume({ context, volume: mix.gainDb });
   const limiter = new tone.Limiter({ context, threshold: -1 });
   // A wave shaper only takes in -1 to 1, so the sound goes in smaller and comes out right.
   const intoBend = new tone.Gain({ context, gain: 1 / HEADROOM });
   const bend = new tone.WaveShaper({ context, mapping: (x: number) => soften(x * HEADROOM), length: 8193 });
   const reverb = new tone.Reverb({ context, decay: 3.2, preDelay: 0.02, wet: mix.reverbWet });
-  const filter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 });
-  filter.chain(reverb, volume, limiter, intoBend, bend, context.destination);
-  const drumFilter = new tone.Filter({ context, type: "lowpass", frequency: drumFilterHz(mix.filterHz), rolloff: -12 }).connect(reverb);
-  const channel = (chair: Instrument, next: ToneAudioNode) => new tone.Gain({ context, gain: gainOf(mix, chair) }).connect(next);
-  const inputs = { piano: channel("piano", filter), guitar: channel("guitar", filter), bass: channel("bass", filter), drums: channel("drums", drumFilter) };
+  reverb.chain(volume, limiter, intoBend, bend, context.destination);
   return {
-    inputs,
+    input: reverb,
     ready: reverb.ready,
     setMix(m, rampSec) {
-      filter.frequency.rampTo(m.filterHz, rampSec);
-      drumFilter.frequency.rampTo(drumFilterHz(m.filterHz), rampSec);
-      for (const chair of INSTRUMENTS) inputs[chair].gain.rampTo(gainOf(m, chair), rampSec);
       reverb.wet.rampTo(m.reverbWet, rampSec);
       volume.volume.rampTo(m.gainDb, rampSec);
+    },
+  };
+}
+
+export function createRack(tone: ToneModule, context: BaseContext, mix: MixState): Rack {
+  const master = createMaster(tone, context, mix);
+  const channels = createChannels(tone, context, mix, master.input);
+  return {
+    inputs: channels.inputs,
+    ready: master.ready,
+    setMix(m, rampSec) {
+      channels.setMix(m, rampSec);
+      master.setMix(m, rampSec);
     },
   };
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
+import { renderPlan } from "@/audio/render";
 import { useBandStore } from "@/band/bandStore";
 import { useKnobStore } from "@/levers/knobStore";
 import { parkedFaders } from "@/levers/levers";
 import { deskMix, useTrimStore } from "@/levers/trimStore";
-import { exportMidi, midiFileName } from "@/midi/export";
+import { exportMidi, songFileName } from "@/midi/export";
 import { Desk } from "@/desk/Desk";
 import { Faders } from "@/desk/Faders";
 import { Meters } from "@/desk/Meters";
@@ -19,13 +20,29 @@ import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
 import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
 import type { SessionError } from "@/song/session";
+import { useShelf } from "@/tape/shelf";
+import { handOver, ShareError, shareTape } from "@/tape/share";
+import { fingerprint, MAX_PROGRAM_CHARS, newTapeId, tapeTitle, type SharedTape } from "@/tape/tape";
 import { Stage } from "@/view/Stage";
 import { ByokDialog } from "./ByokDialog";
-import { ExportButton } from "./ExportButton";
 import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
+import { Shelf } from "./Shelf";
+import { TakeHome } from "./TakeHome";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
+
+/** Bars arrive in bursts. A song is put on the shelf once its newest ones have settled. */
+const SAVE_AFTER_MS = 250;
+
+function download(bytes: Uint8Array, name: string, type: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function statusText(session: SongSession, ended: boolean, replaying: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
@@ -38,11 +55,17 @@ function statusText(session: SongSession, ended: boolean, replaying: boolean): s
   }
   if (session.state !== "playing") return "";
   if (ended) return session.live ? "The band is picking it up again…" : "That's the song. Play it again, or keep going.";
+  if (session.onTape) return `On tape: “${session.prompt}”`;
   if (session.ending) return replaying ? "Playing it again" : "Bringing it home…";
   return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
 }
 
-export function SuitcaseApp() {
+interface SuitcaseAppProps {
+  /** The tape this page was opened for, from a link. */
+  shared?: { id?: string; tape: SharedTape };
+}
+
+export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const [prompt, setPrompt] = useState("");
   /** The song that has played to its end. A new or longer song has a new header, so it clears itself. */
   const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
@@ -50,6 +73,13 @@ export function SuitcaseApp() {
   const [replayedSong, setReplayedSong] = useState<SongHeader | null>(null);
   const [dismissed, setDismissed] = useState<SessionError | null>(null);
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const [takeHomeOpen, setTakeHomeOpen] = useState(false);
+  const [sharedDamaged, setSharedDamaged] = useState(false);
+  /** The tape the song was last kept on. When it is gone from the shelf, the listener erased it. */
+  const keptId = useRef<string | null>(null);
+  /** The last link made or opened for this session, so off-shelf songs don't mint duplicates. */
+  const lastLink = useRef<{ id: string; of: string } | null>(null);
   const { timeline, engine, session } = useMemo(() => {
     const timeline = new Timeline();
     const engine = new AudioEngine();
@@ -59,6 +89,36 @@ export function SuitcaseApp() {
   useSyncExternalStore(session.subscribe, session.getVersion, () => 0);
 
   const cast = useBandStore((s) => s.cast);
+  const lastTape = useShelf((s) => s.tapes[0]);
+
+  /** Put the song that is on onto the shelf, over its older self. A tape that is only played stays as it is. */
+  const keep = useCallback(() => {
+    const { tapeId, onTape, state } = session;
+    if (onTape || state === "streaming") return;
+    const { tapes, put } = useShelf.getState();
+    const older = tapes.find((t) => t.id === tapeId);
+    if (!older && keptId.current === tapeId) return; // erased
+    const song = session.record();
+    if (!song || song.program.length > MAX_PROGRAM_CHARS) return;
+    keptId.current = tapeId;
+    put({ ...song, id: tapeId, savedAt: Date.now(), ...(older?.link && { link: older.link }) });
+  }, [session]);
+
+  useEffect(() => {
+    useShelf.getState().open();
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+    };
+  }, [keep]);
+
+  const { header, state } = session;
+  useEffect(() => {
+    if (!header) return;
+    const timer = setTimeout(keep, SAVE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [header, state, endedSong, keep]);
 
   useEffect(() => {
     void engine.preload();
@@ -84,6 +144,7 @@ export function SuitcaseApp() {
   }, [engine, session]);
 
   const compose = (p: string) => {
+    keep();
     setPrompt(p);
     void engine.start();
     void session.compose(p).then(() => {
@@ -107,7 +168,33 @@ export function SuitcaseApp() {
     setEndedSong(null);
     setReplayedSong(session.header);
     void engine.start();
-    engine.play(timeline, session.header);
+    session.play();
+  };
+
+  const playTape = (id: string): boolean => {
+    keep();
+    const tape = useShelf.getState().tapes.find((t) => t.id === id);
+    if (!tape || !session.load(tape, id)) return false;
+    keptId.current = id;
+    startTape();
+    return true;
+  };
+
+  const startTape = () => {
+    setPrompt("");
+    void engine.start();
+    session.play();
+  };
+
+  /** Someone else's tape: it gets an id of its own here, and a place on this shelf once it is carried on. */
+  const playShared = () => {
+    if (!session.load(shared!.tape, newTapeId())) {
+      setSharedDamaged(true);
+      return;
+    }
+    const loaded = shared?.id ? session.record() : null;
+    lastLink.current = loaded && shared?.id ? { id: shared.id, of: fingerprint(loaded) } : null;
+    startTape();
   };
 
   const keepGoing = () => {
@@ -133,17 +220,42 @@ export function SuitcaseApp() {
     else if (session.notice) keepGoing();
   };
 
-  const midiFile = () => {
-    if (!session.header) return null;
-    return { bytes: exportMidi(timeline.all(), session.header, deskMix(), cast), name: midiFileName(session.header.title) };
+  const takeHome = () => {
+    keep();
+    setTakeHomeOpen(true);
+  };
+
+  const takeLink = async () => {
+    const id = session.tapeId;
+    const song = session.record();
+    if (!song) throw new ShareError("That song can't be shared.");
+    const of = fingerprint(song);
+    const link = useShelf.getState().tapes.find((t) => t.id === id)?.link ?? (lastLink.current?.of === of ? lastLink.current : undefined);
+    const made = shareTape({ ...song, id, savedAt: Date.now(), link }).then(({ id: madeId, url }) => {
+      lastLink.current = { id: madeId, of };
+      return url;
+    });
+    const how = await handOver(made, tapeTitle(song.program));
+    return { url: await made, how };
+  };
+
+  const takeAudio = async () => {
+    const header = session.header!;
+    download(await engine.render(session.notes(), header, deskMix(), cast), songFileName(header.title, "wav"), "audio/wav");
+  };
+
+  const takeMidi = async () => {
+    const header = session.header!;
+    download(exportMidi(session.notes(), header, deskMix(), cast), songFileName(header.title, "mid"), "audio/midi");
   };
 
   const ended = endedSong !== null && endedSong === session.header;
+  const replaying = replayedSong !== null && replayedSong === session.header;
   const hasSong = session.state !== "idle";
   const hasTake = session.state === "playing";
   const onAir = hasTake && session.live && !session.ending && !ended;
   const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
-  const status = statusText(session, ended, replayedSong !== null && replayedSong === session.header);
+  const status = statusText(session, ended, replaying);
 
   return (
     <div className={styles.app}>
@@ -151,6 +263,15 @@ export function SuitcaseApp() {
         <h1 className={styles.wordmark}>Suitcase</h1>
         <p className={styles.tagline}>a band in your suitcase</p>
         <Ticker session={session} />
+        <button type="button" className={styles.tapesButton} onClick={() => setShelfOpen(true)}>
+          <svg viewBox="0 0 30 20" aria-hidden="true">
+            <path d="M3 1.5h24a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 17V3A1.5 1.5 0 0 1 3 1.5Z" />
+            <path d="M8 18.5l2-4h10l2 4" />
+            <circle cx="10" cy="8.5" r="2.6" />
+            <circle cx="20" cy="8.5" r="2.6" />
+          </svg>
+          <span>Tapes</span>
+        </button>
         <span className={styles.recording} data-on={rolling || undefined} aria-hidden="true">
           Recording
         </span>
@@ -167,17 +288,36 @@ export function SuitcaseApp() {
           />
         </div>
         {session.header && <Players onNote={() => session.bandChanged()} />}
-        {!hasSong && (
+        {!hasSong && shared && (
+          <div className={styles.emptyState}>
+            <h2 className={styles.emptyTitle}>{tapeTitle(shared.tape.program)}</h2>
+            <div className={styles.sharedTape}>
+              <p className={styles.sharedWords}>Made from “{shared.tape.prompt}”</p>
+              <button type="button" className={styles.button} onClick={playShared}>
+                Play the tape
+              </button>
+              {sharedDamaged && <p role="alert">This tape is damaged and can&apos;t be played.</p>}
+            </div>
+          </div>
+        )}
+        {!hasSong && !shared && (
           <div className={styles.emptyState}>
             <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
             <ul className={styles.examples}>
-              {EXAMPLE_PROMPTS.map((x) => (
+              {EXAMPLE_PROMPTS.slice(0, lastTape ? -1 : undefined).map((x) => (
                 <li key={x}>
                   <button type="button" className={styles.exampleNote} onClick={() => compose(x)}>
                     {x}
                   </button>
                 </li>
               ))}
+              {lastTape && (
+                <li>
+                  <button type="button" className={styles.exampleNote} onClick={() => playTape(lastTape.id) || setShelfOpen(true)}>
+                    Pick up “{tapeTitle(lastTape.program)}”
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
         )}
@@ -198,12 +338,12 @@ export function SuitcaseApp() {
                   End song
                 </button>
               )}
-              {hasTake && session.ending && !ended && (
+              {hasTake && (session.ending || session.onTape) && !ended && (
                 <button type="button" className={styles.quietButton} onClick={stopNow}>
                   Stop now
                 </button>
               )}
-              {hasTake && !session.live && (ended || !session.ending) && (
+              {hasTake && !session.live && (ended || !session.ending || session.onTape || replaying) && (
                 <button type="button" className={styles.quietButton} onClick={keepGoing}>
                   Keep going
                 </button>
@@ -225,7 +365,14 @@ export function SuitcaseApp() {
         machine={
           <>
             <Meters timeline={timeline} clock={engine} />
-            {hasTake && <ExportButton getFile={midiFile} />}
+            {hasTake && (
+              <div className={styles.export}>
+                <button type="button" className={styles.button} onClick={takeHome}>
+                  Take it home
+                </button>
+                <p className={styles.exportHint}>A link, audio, or MIDI.</p>
+              </div>
+            )}
             <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
               Your key
             </button>
@@ -233,6 +380,18 @@ export function SuitcaseApp() {
         }
       />
 
+      <Shelf open={shelfOpen} onClose={() => setShelfOpen(false)} onPlay={playTape} />
+      {header && (
+        <TakeHome
+          open={takeHomeOpen}
+          cut={takeHomeOpen && renderPlan(session.notes(), header, deskMix()).cut}
+          onClose={() => setTakeHomeOpen(false)}
+          words={[session.prompt, session.direction].filter((w): w is string => !!w)}
+          onLink={takeLink}
+          onAudio={takeAudio}
+          onMidi={takeMidi}
+        />
+      )}
       <ByokDialog
         open={keyDialogOpen}
         reason={needsKey && problem?.code !== "bad_key" ? problem!.message : null}

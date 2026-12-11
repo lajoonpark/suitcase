@@ -10,6 +10,9 @@ import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
 import { INSTRUMENTS, type NoteEvent, type SongHeader } from "@/music/types";
+import { songProgram } from "@/tape/program";
+import { readTape } from "@/tape/read";
+import { newTapeId, type SharedTape } from "@/tape/tape";
 
 /** Wait this long after the last knob release before asking for new bars. */
 export const STEER_DEBOUNCE_MS = 600;
@@ -162,6 +165,10 @@ export class SongSession {
   live = false;
   /** The listener has ended the song: it closes with the ending. */
   ending = false;
+  /** Which tape this song is. A new one for every song that is composed; none before the first. */
+  tapeId = "";
+  /** A finished tape is on, and nobody has carried it on yet. */
+  onTape = false;
   /** What the model is writing, or wrote last. Has its own subscription: it changes with every chunk. */
   writing: Writing | null = null;
   /** The last thing the listener told the band mid-song. */
@@ -230,6 +237,8 @@ export class SongSession {
       this.retryPrompt = null;
       this.live = false;
       this.ending = false;
+      this.tapeId = newTapeId();
+      this.onTape = false;
       this.resumeAtBar = null;
       this.written.clear();
     };
@@ -317,6 +326,66 @@ export class SongSession {
     }
   }
 
+  /** Put a finished tape on, with the desk as it was. It plays once play() is called. False when it can't be read. */
+  load(tape: SharedTape, id: string): boolean {
+    const song = readTape(tape);
+    if (!song) return false;
+    const { timeline, engine } = this.deps;
+    this.composeAbort?.abort();
+    this.composeAbort = null;
+    this.dropSection();
+    this.knobGrabbed();
+    this.stopPump();
+    engine.stop();
+    timeline.clear();
+    useKnobStore.getState().setKnobs(song.knobs);
+    useTrimStore.getState().setAll(tape.desk.trims);
+    useBandStore.getState().load({ ...tape.desk, cast: song.cast });
+    timeline.add(song.events);
+    timeline.markStreamPosition(0, true);
+    this.state = "playing";
+    this.error = undefined;
+    this.notice = undefined;
+    this.retryPrompt = null;
+    this.prompt = tape.prompt;
+    this.direction = tape.direction;
+    this.header = song.header;
+    // Only the desk: OpenUI has no need of thousands of notes that draw nothing.
+    this.source = songProgram(song.header, song.cast, song.knobs, []);
+    this.written = song.written;
+    this.settled = wishes();
+    this.live = false;
+    this.ending = false;
+    this.resumeAtBar = null;
+    this.tapeId = id;
+    this.onTape = true;
+    this.writing = null;
+    for (const fn of this.writingListeners) fn();
+    this.changed();
+    return true;
+  }
+
+  /** The notes of every bar that is finished. The one being written stays out of tapes and files. */
+  notes(): NoteEvent[] {
+    const { header } = this;
+    return header ? this.deps.timeline.all().filter((e) => !e.filler && barOf(e.startBeat) <= header.bars) : [];
+  }
+
+  /** The song as far as it is written, with the desk as it stands. Null before there is one. */
+  record(): SharedTape | null {
+    const { header, prompt, direction } = this;
+    const events = this.notes();
+    if (!header || !events.length) return null;
+    const { cast, out, notes, volumes } = useBandStore.getState();
+    const program = songProgram(header, cast, useKnobStore.getState().knobs, events);
+    return { v: 1, prompt, ...(direction && { direction }), program, desk: { trims: useTrimStore.getState().trims, out, notes, volumes } };
+  }
+
+  /** Play the song that is on from the top. */
+  play(): void {
+    if (this.header) this.deps.engine.play(this.deps.timeline, this.header);
+  }
+
   /** The listener says something while the song plays: the bars that are not close yet follow it. */
   steer(direction: string): void {
     if (!this.canSteer()) return;
@@ -371,6 +440,7 @@ export class SongSession {
     if (this.state !== "playing" || !this.header || this.live) return;
     const { timeline, engine } = this.deps;
     this.ending = false;
+    this.onTape = false;
     this.notice = undefined;
     timeline.markStreamPosition(this.header.bars + 1, false);
     this.resumeAtBar = engine.isPlaying() ? null : this.header.bars + 1;

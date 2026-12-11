@@ -7,7 +7,7 @@ import { applyLevers, NEUTRAL_MIX, swingOffset } from "@/levers/levers";
 import { expandAll } from "@/music/expand";
 import { USUAL_VOLUMES } from "@/music/types";
 import { ev, k } from "@/test/helpers";
-import { exportMidi, midiFileName } from "./export";
+import { exportMidi, songFileName } from "./export";
 
 const program = parseProgram(sadExample, true);
 const header = program.header!;
@@ -93,9 +93,9 @@ describe("exportMidi", () => {
   });
 });
 
-describe("midiFileName", () => {
+describe("songFileName", () => {
   it("slugs the song title", () => {
-    expect(midiFileName("Empty Rooms!")).toBe("suitcase-empty-rooms.mid");
-    expect(midiFileName("")).toBe("suitcase-song.mid");
+    expect(songFileName("Empty Rooms!", "mid")).toBe("suitcase-empty-rooms.mid");
+    expect(songFileName("", "wav")).toBe("suitcase-song.wav");
   });
 });

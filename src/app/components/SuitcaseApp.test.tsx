@@ -1,14 +1,16 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { useBandStore } from "@/band/bandStore";
 import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import type { MixState } from "@/music/types";
-import { openPopovers } from "@/test/helpers";
+import { useShelf } from "@/tape/shelf";
+import { tapeFacts, tapeTitle, type SharedTape } from "@/tape/tape";
+import { openDialogs, openPopovers, tape } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null, rendered: null as Cast | null }));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
@@ -22,6 +24,10 @@ vi.mock("@/audio/engine", () => ({
       engine.cast = cast;
     };
     setBars = () => {};
+    render = async (_events: unknown, _header: unknown, _mix: unknown, cast: Cast) => {
+      engine.rendered = cast;
+      return new Uint8Array(44);
+    };
     bpm = () => 70;
     nowBeat = () => engine.beat;
     currentMix = () => NEUTRAL_MIX;
@@ -73,6 +79,9 @@ describe("SuitcaseApp", () => {
     engine.beat = 0;
     replies.next = [];
     replies.asked = [];
+    localStorage.clear();
+    useShelf.setState({ tapes: [] });
+    openDialogs();
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -221,5 +230,201 @@ describe("SuitcaseApp", () => {
     replies.next.push(bars(3));
     await press("End song");
     expect(screen.getByText("A minor, 99 BPM, 4 bars")).toBeInTheDocument();
+  });
+
+  const shelf = () => within(screen.getByRole("dialog", { name: "The tape shelf" }));
+  const titles = () => useShelf.getState().tapes.map((t) => tapeTitle(t.program));
+  const reload = () => {
+    cleanup();
+    useShelf.setState({ tapes: [] });
+    render(<SuitcaseApp />);
+  };
+  const playTape = async () => {
+    await press("Tapes");
+    await act(async () => fireEvent.click(shelf().getByRole("button", { name: "Play Empty Rooms" })));
+  };
+
+  it("keeps the song through a reload, and plays it without asking the AI again", async () => {
+    await playSong();
+    reload();
+    const asked = replies.asked.length;
+    await playTape();
+    expect(engine.playing).toBe(true);
+    expect(replies.asked).toHaveLength(asked);
+    expect(screen.queryByRole("dialog", { name: "The tape shelf" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(/^On tape: “a sad, lonely melody that will make me sad”$/);
+    expect(screen.getByRole("button", { name: "Stop now" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep going" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "End song" })).toBeNull();
+    await press("Stop now");
+    expect(engine.playing).toBe(false);
+    expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
+    await press("Play again");
+    expect(engine.playing).toBe(true);
+    expect(screen.getByRole("button", { name: "Keep going" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop now" })).toBeInTheDocument();
+  });
+
+  it("saves the song by itself a moment after new bars arrive", async () => {
+    await playSong();
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    expect(titles()).toEqual(["Empty Rooms"]);
+  });
+
+  it("saves when the page is put away", async () => {
+    await playSong();
+    act(() => useBandStore.getState().setSound("violin"));
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(useShelf.getState().tapes[0].program).toContain('Player("violin")');
+  });
+
+  it("goes on with your own tape instead of making a second one", async () => {
+    await playSong();
+    reload();
+    await playTape();
+    replies.next.push(bars(3));
+    engine.beat = 7;
+    await press("Keep going");
+    await songEnds();
+    reload();
+    expect(titles()).toEqual(["Empty Rooms"]);
+    expect(tapeFacts(useShelf.getState().tapes[0].program)).not.toContain(" 2 bars");
+  });
+
+  it("doesn't change a tape by playing it", async () => {
+    await playSong();
+    reload();
+    const before = JSON.stringify(useShelf.getState().tapes);
+    await playTape();
+    act(() => useBandStore.getState().setSound("violin"));
+    reload();
+    expect(JSON.stringify(useShelf.getState().tapes)).toBe(before);
+  });
+
+  it("keeps both songs when a new one is asked for", async () => {
+    await playSong();
+    replies.next.push(promptExample.replace("Empty Rooms", "Last Bus"));
+    type("happy");
+    await press("New song");
+    reload();
+    expect(titles()).toEqual(["Last Bus", "Empty Rooms"]);
+  });
+
+  it("leaves a song off the shelf once you erased it, even while it plays", async () => {
+    await playSong();
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    await press("Tapes");
+    fireEvent.click(shelf().getByRole("button", { name: "Erase Empty Rooms" }));
+    reload();
+    expect(titles()).toEqual([]);
+  });
+
+  it("offers the last song on the first screen", async () => {
+    expect(screen.getByRole("button", { name: "a warm lo-fi evening" })).toBeInTheDocument();
+    act(() => useShelf.getState().put({ ...tape(), id: "a", savedAt: 1 }));
+    reload();
+    expect(screen.queryByRole("button", { name: "a warm lo-fi evening" })).toBeNull();
+    await press("Pick up “Empty Rooms”");
+    expect(engine.playing).toBe(true);
+    expect(replies.asked).toHaveLength(0);
+  });
+
+  it("takes the song home as audio or as MIDI, under its name, and keeps it on the shelf as it is", async () => {
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL() {} });
+    expect(screen.queryByRole("button", { name: "Take it home" })).toBeNull();
+    await playSong();
+    act(() => useBandStore.getState().setSound("violin"));
+    await press("Take it home");
+    expect(useShelf.getState().tapes[0].program).toContain('Player("violin")');
+    await press("Audio file");
+    expect(engine.rendered).toMatchObject({ piano: "violin" });
+    await press("MIDI for Suno");
+    expect(saved).toEqual(["suitcase-empty-rooms.wav", "suitcase-empty-rooms.mid"]);
+  });
+
+  it("makes a link to what is heard now, and keeps it with the tape", async () => {
+    const post = vi.fn(async () => Response.json({ id: "link1" })) as unknown as Mock<typeof fetch>;
+    vi.stubGlobal("fetch", post);
+    await playSong();
+    act(() => useBandStore.getState().setOut("drums", true));
+    await press("Take it home");
+    await press("Copy a link");
+    expect(JSON.parse(post.mock.calls[0][1]!.body as string)).toMatchObject({ prompt: "a sad, lonely melody that will make me sad", desk: { out: ["drums"] } });
+    expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/link1`);
+    expect(useShelf.getState().tapes[0].link!.id).toBe("link1");
+  });
+
+  it("reuses the same link when copying an erased song twice", async () => {
+    const post = vi.fn(async () => Response.json({ id: "link1" })) as unknown as Mock<typeof fetch>;
+    vi.stubGlobal("fetch", post);
+    await playSong();
+    await act(() => new Promise((r) => setTimeout(r, 400)));
+    await press("Tapes");
+    fireEvent.click(shelf().getByRole("button", { name: "Erase Empty Rooms" }));
+    fireEvent.click(shelf().getByRole("button", { name: "Close" }));
+    await press("Take it home");
+    await press("Copy a link");
+    await press("Copy a link");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/link1`);
+  });
+
+  describe("opened from a link", () => {
+    const open = (shared: SharedTape, id?: string) => {
+      cleanup();
+      render(<SuitcaseApp shared={{ id, tape: shared }} />);
+    };
+
+    it("says what the tape is and plays it when asked, without the AI", async () => {
+      open(tape());
+      expect(screen.getByRole("heading", { name: "Empty Rooms" })).toBeInTheDocument();
+      expect(screen.getByText("Made from “a sad, lonely melody”")).toBeInTheDocument();
+      expect(engine.playing).toBe(false);
+      await press("Play the tape");
+      expect(engine.playing).toBe(true);
+      expect(replies.asked).toHaveLength(0);
+      expect(screen.getByRole("status")).toHaveTextContent("On tape: “a sad, lonely melody”");
+      expect(screen.queryByRole("button", { name: "Play the tape" })).toBeNull();
+      expect(titles()).toEqual([]);
+    });
+
+    it("becomes a tape of your own once you carry it on", async () => {
+      open(tape());
+      await press("Play the tape");
+      replies.next.push(bars(9));
+      engine.beat = 31;
+      await press("Keep going");
+      expect(replies.asked).toMatchObject([{ mode: "next" }]);
+      reload();
+      expect(titles()).toEqual(["Empty Rooms"]);
+    });
+
+    it("says so when the tape can't be played", async () => {
+      open({ ...tape(), program: "root = Song(" });
+      await press("Play the tape");
+      expect(screen.getByRole("alert")).toHaveTextContent("This tape is damaged and can't be played.");
+      expect(engine.playing).toBe(false);
+    });
+
+    it("reuses its own link while unchanged, and mints one new link when the desk changes", async () => {
+      let made = 0;
+      const post = vi.fn(async () => Response.json({ id: `fresh${++made}` })) as unknown as Mock<typeof fetch>;
+      vi.stubGlobal("fetch", post);
+      open(tape(), "abc1234567");
+      await press("Play the tape");
+      await press("Take it home");
+      await press("Copy a link");
+      expect(post).toHaveBeenCalledTimes(0);
+      expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/abc1234567`);
+      act(() => useBandStore.getState().setOut("drums", true));
+      await press("Copy a link");
+      await press("Copy a link");
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/fresh1`);
+    });
   });
 });

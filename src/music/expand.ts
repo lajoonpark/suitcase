@@ -12,7 +12,7 @@ const MAX_REPEAT = 64;
 export const DRUM_MIDI = { kick: 36, snare: 38, hat: 42 } as const;
 
 /** Chord quality suffix -> semitone intervals above the root. */
-const CHORD_INTERVALS: Record<string, number[]> = {
+export const CHORD_INTERVALS: Record<string, number[]> = {
   "": [0, 4, 7],
   m: [0, 3, 7],
   "7": [0, 4, 7, 10],

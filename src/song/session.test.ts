@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposeRequest } from "@/lang/prompt";
 import { useBandStore } from "@/band/bandStore";
-import { DEFAULT_CAST } from "@/band/sounds";
+import { castFrom, DEFAULT_CAST } from "@/band/sounds";
 import { useKnobStore } from "@/levers/knobStore";
+import { NO_TRIMS } from "@/levers/levers";
+import { useTrimStore } from "@/levers/trimStore";
 import { barOf } from "@/music/pitch";
 import { Timeline } from "@/music/timeline";
+import { USUAL_VOLUMES } from "@/music/types";
+import type { SharedTape } from "@/tape/tape";
+import { tape } from "@/test/helpers";
 import { SongSession, type PlaybackEngine } from "./session";
 
 const KNOBS = `[
@@ -709,5 +714,124 @@ describe("the band", () => {
     await b.playTo(6);
     expect(b.bars()).toEqual([1, 2, 3, 4]);
     expect(band().cast).toEqual(DEFAULT_CAST);
+  });
+});
+
+describe("a tape", () => {
+  const onTape = (): SharedTape => ({
+    ...tape(),
+    direction: "slower now",
+    program: tape().program.replace("[", '[Player("violin"), '),
+    desk: { trims: { ...NO_TRIMS, space: 0.5 }, out: ["drums"], notes: { bass: "simpler" }, volumes: { ...USUAL_VOLUMES, drums: 1.2 } },
+  });
+
+  it("brings the whole song and the desk back without asking for anything, and waits to be played", async () => {
+    const b = bench();
+    expect(b.session.load(onTape(), "t1")).toBe(true);
+    expect(b.session).toMatchObject({ state: "playing", live: false, onTape: true, tapeId: "t1", prompt: "a sad, lonely melody", direction: "slower now" });
+    expect(b.session.header).toMatchObject({ title: "Empty Rooms", bars: 8 });
+    expect(b.timeline.completeThroughBar).toBe(Infinity);
+    expect(b.bars()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(useKnobStore.getState().knobs.map((k) => k.label)).toContain("loneliness");
+    expect(useTrimStore.getState().trims.space).toBe(0.5);
+    expect(useBandStore.getState()).toMatchObject({ cast: { ...DEFAULT_CAST, piano: "violin" }, out: ["drums"], notes: { bass: "simpler" }, volumes: { drums: 1.2 } });
+    expect(b.session.source).toContain('Player("violin")');
+    expect(b.session.source).not.toContain("Note("); // the desk draws no notes
+    expect(b.engine.play).not.toHaveBeenCalled();
+    b.session.play();
+    await b.playTo(30);
+    expect(b.engine.play).toHaveBeenCalledTimes(1);
+    expect(b.calls).toHaveLength(0);
+  });
+
+  it("is carried on from its last bar, by an AI that knows what was played", async () => {
+    const b = bench();
+    b.session.load(onTape(), "t1");
+    b.session.play();
+    await b.playTo(32);
+    b.state.playing = false;
+    b.session.continue();
+    await b.settle();
+    expect(b.calls[0].req).toMatchObject({ mode: "next", fromBar: 9, prompt: "a sad, lonely melody", direction: "slower now" });
+    expect(b.calls[0].req.context).toContain("Chords just played, by bar: 1 ");
+    expect(b.session).toMatchObject({ live: true, onTape: false, tapeId: "t1" });
+    expect(b.session.header!.bars).toBeGreaterThan(8);
+  });
+
+  it("is not touched by what the last song's requests still bring", async () => {
+    const b = bench();
+    let late!: () => void;
+    b.state.hold = new Promise((r) => (late = r));
+    void b.session.compose("loud");
+    await b.settle();
+    b.session.load(onTape(), "t1");
+    expect(b.calls[0].signal.aborted).toBe(true);
+    const notes = b.timeline.all().length;
+    late();
+    await b.settle();
+    expect(b.timeline.all()).toHaveLength(notes);
+    expect(b.session).toMatchObject({ state: "playing", prompt: "a sad, lonely melody", live: false });
+    expect(b.session.error).toBeUndefined();
+  });
+
+  it("stops the section being written for the song before it", async () => {
+    const b = bench();
+    b.replies.push(opening(), STALL);
+    await b.session.compose("loud");
+    await b.playTo(6);
+    const asked = b.calls.length;
+    expect(b.modes().at(-1)).toMatch(/^next/);
+    b.session.load(onTape(), "t1");
+    expect(b.calls.at(-1)!.signal.aborted).toBe(true);
+    await b.playTo(30);
+    expect(b.calls).toHaveLength(asked);
+    expect(b.session.header!.bars).toBe(8);
+  });
+
+  it("leaves the song alone when it can't be read", async () => {
+    const b = bench();
+    await b.session.compose("loud");
+    const { tapeId, header } = b.session;
+    expect(b.session.load({ ...onTape(), program: "root = Song(" }, "t1")).toBe(false);
+    expect(b.session).toMatchObject({ tapeId, header, prompt: "loud", live: true });
+    expect(b.engine.stop).toHaveBeenCalledTimes(1); // only when it began
+  });
+
+  it("is a new one for every song", async () => {
+    const b = bench();
+    await b.session.compose("one");
+    const first = b.session.tapeId;
+    await b.session.compose("two");
+    expect(b.session.tapeId).not.toBe(first);
+    expect(b.session.onTape).toBe(false);
+  });
+
+  it("is what load() takes back: the song as far as it is written, and the desk as it stands", async () => {
+    const b = bench();
+    expect(b.session.record()).toBeNull();
+    await b.session.compose("loud");
+    useTrimStore.getState().setTrim("space", 1);
+    useBandStore.getState().setSound("violin");
+    useBandStore.getState().setOut("drums", true);
+    const recorded = b.session.record()!;
+    expect(recorded).toMatchObject({ v: 1, prompt: "loud", desk: { trims: { space: 1 }, out: ["drums"] } });
+    const played = b.timeline.all().filter((e) => !e.filler).map((e) => e.id).sort();
+    const again = bench();
+    expect(again.session.load(recorded, "t2")).toBe(true);
+    expect(again.timeline.all().map((e) => e.id).sort()).toEqual(played);
+    expect(useBandStore.getState().cast).toEqual({ ...DEFAULT_CAST, ...castFrom(["violin"]) });
+    expect(again.session.header!.bars).toBe(2);
+  });
+
+  it("leaves out bars that are still being written", async () => {
+    const b = bench();
+    await b.session.compose("loud");
+    b.state.hold = new Promise(() => {});
+    b.replies.push(answer([...barLines(3), DRUMS(4)]));
+    await b.playTo(6);
+    expect(b.bars()).toEqual([1, 2, 3, 4]);
+    const again = bench();
+    again.session.load(b.session.record()!, "t2");
+    expect(again.bars()).toEqual([1, 2, 3]);
   });
 });

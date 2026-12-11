@@ -2,11 +2,13 @@
 
 *a band in your suitcase*
 
-Type a feeling ("a sad, lonely melody that will make me sad"). An AI band makes it up as it plays: drums, chords, bass and a melody fly out of the instruments, land on the glass and sound when they reach the keyboard. It also builds knobs made for your prompt, like "loneliness" or "let it resolve hopefully". Turn one, or tell the band "now make it hopeful", and the bars that haven't been played yet follow. The song goes on until you end it. Then export a MIDI file and drop it into Suno to turn the sketch into a full song.
+Type a feeling ("a sad, lonely melody that will make me sad"). An AI band makes it up as it plays: drums, chords, bass and a melody fly out of the instruments, land on the glass and sound when they reach the keyboard. It also builds knobs made for your prompt, like "loneliness" or "let it resolve hopefully". Turn one, or tell the band "now make it hopeful", and the bars that haven't been played yet follow. The song goes on until you end it. Then take it home: as a link, as audio, or as MIDI to turn into a full song in Suno.
 
 **It really is live.** The song is not written first and played back. The AI writes two to four bars at a time, and the next ones are only asked for when the band is a few seconds away from needing them. The paper tape at the top prints the AI's own OpenUI Lang, character for character, as it streams in. See `check()` and `write()` in [`src/song/session.ts`](src/song/session.ts).
 
 **The band dresses for the song.** The AI picks who plays before it writes a note: a music box and a harp for a lullaby, a synth bass and a drum machine for a night drive. Four players, twelve instruments. Touch one to swap what they play mid-song, set their volume, ask them for more or less, or have them sit this one out. Only "more or less" needs the AI; the rest is instant.
+
+**Songs don't get lost.** Every song puts itself on the tape shelf in your browser. Play it again for free, or pick it up where it stopped. Copy a link, and anyone can play your song, with your band and your knobs, and carry it on. A tape is the song written down as OpenUI Lang, the same language the AI answers in.
 
 **You're in the studio with them.** You sit at the mixing desk and look through the glass at the band. Strings shake, drums jump and piano keys go down on the notes you hear, and the desk's needles follow each player. The light follows the song: warm lamps for most songs, blue moonlight for minor ones, more fog as you add space. It works on phones and from the keyboard.
 
@@ -24,7 +26,7 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
                                                       │
                                      ┌────────────────┼────────────────┐
                                      ▼                ▼                ▼
-                              Tone.js audio    falling-notes canvas   MIDI export
+                              Tone.js audio    falling-notes canvas   tapes, WAV, MIDI
 ```
 
 - `src/lang`: the OpenUI component library (`Song`, `Player`, `Knob`, `Toggle`, `DrumPattern`, `Chord`, `Note`), the streaming parser adapter and the prompts.
@@ -36,7 +38,8 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
 - `src/desk`: the mixing desk, with its faders, needles and tape reels.
 - `src/levers`: knobs and the six faders on the desk set tempo, loudness, brightness, space, swing and density without the AI.
 - `src/song`: the session. It opens a song, writes the next bars just before they are needed, and follows knobs and directions.
-- `src/server`: OpenRouter streaming and the free-tier quota.
+- `src/tape`: writes a song down as OpenUI Lang and reads it back, the shelf in this browser, and links.
+- `src/server`: OpenRouter streaming, the free-tier quota and the shared tapes.
 
 ## Run it
 
@@ -50,7 +53,7 @@ npm run dev
 |---|---|
 | `OPENROUTER_API_KEY` | Server-side key for the free tier. Never sent to the browser. The default model is free, but OpenRouter limits free models per key: see `docs/model-benchmark.md`. |
 | `SUITCASE_MODEL` | OpenRouter model id. Falls back to `DEFAULT_MODEL` in `src/server/openrouter.ts`. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Free-tier counters. Without them the free tier is unlimited in development and closed in production. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Free-tier counters and shared tapes. Without them, development has no limits and keeps links in memory. In production the free tier is closed and "Copy a link" says it isn't working; everything else does. |
 | `FREE_TIER_DAILY_USD` | Global daily spend cap for the free tier (default 5). |
 
 Free tier: 3 songs and 120 sections (the 2 to 4 bars written at a time) per visitor per day, under a daily spend cap for everyone. After that, visitors paste their own OpenRouter key. It stays in their browser and is sent per request, never stored or logged on the server.
@@ -63,10 +66,16 @@ Free tier: 3 songs and 120 sections (the 2 to 4 bars written at a time) per visi
 - `npx tsx scripts/bench-models.ts <model...>`: compare OpenRouter models on speed and OpenUI Lang quality (see `docs/model-benchmark.md`).
 - `npx tsx scripts/bench-live.ts [model]`: check that a model writes sections faster than the band plays them.
 
+## Take it home
+
+- **Copy a link**: a snapshot of the song and the desk at `/t/<id>`, kept for a year. 30 a day per visitor, and they aren't listed anywhere. Whoever opens it also sees the words it was made from.
+- **Audio file**: a 16-bit WAV of up to 10 minutes, with the desk as it is. It is made in your browser while the band plays on.
+- **MIDI for Suno**: see below.
+
 ## Export to Suno
 
-"Export for Suno" downloads one `.mid` file with a track per player, named after their instrument and set to its General MIDI sound (drums on channel 10). Tempo, loudness, density, swing and each player's volume are as you left them, and a player who sits out is left out. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
+"MIDI for Suno" downloads one `.mid` file with a track per player, named after their instrument and set to its General MIDI sound (drums on channel 10). Tempo, loudness, density, swing and each player's volume are as you left them, and a player who sits out is left out. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
 
 ## Credits
 
-The piano, violin, guitars, harp, electric bass and upright bass are recordings from [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholas Brosowsky (CC BY 3.0). See `public/samples/CREDITS.md`. The music box, the synth bass and all the drums are synthesized with [Tone.js](https://tonejs.github.io/).
+The display type, also used for link pictures, is [Caprasimo](https://github.com/docrepair-fonts/caprasimo-fonts) (SIL Open Font License, see `assets/Caprasimo-OFL.txt`). The piano, violin, guitars, harp, electric bass and upright bass are recordings from [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholas Brosowsky (CC BY 3.0). See `public/samples/CREDITS.md`. The music box, the synth bass and all the drums are synthesized with [Tone.js](https://tonejs.github.io/).
