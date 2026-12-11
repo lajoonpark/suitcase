@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useBandStore } from "@/band/bandStore";
 import type { Lever, MixState } from "@/music/types";
 import { useKnobStore } from "./knobStore";
 import { applyLevers, NO_TRIMS, type Trims } from "./levers";
@@ -18,12 +19,16 @@ export const useTrimStore = create<TrimState>((set) => ({
   resetAll: () => set({ trims: NO_TRIMS }),
 }));
 
-/** Everything the desk does to the sound: the feeling knobs plus the faders. */
-export const deskMix = (): MixState => applyLevers(useKnobStore.getState().knobs, useTrimStore.getState().trims);
+/** Everything that shapes the sound: the feeling knobs, the faders, and who sits out. */
+export const deskMix = (): MixState => ({
+  ...applyLevers(useKnobStore.getState().knobs, useTrimStore.getState().trims),
+  out: useBandStore.getState().out,
+});
 
 /** The same, for a component that shows it. */
 export function useDeskMix(): MixState {
   const knobs = useKnobStore((s) => s.knobs);
   const trims = useTrimStore((s) => s.trims);
-  return applyLevers(knobs, trims);
+  const out = useBandStore((s) => s.out);
+  return { ...applyLevers(knobs, trims), out };
 }

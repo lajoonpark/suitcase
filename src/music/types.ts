@@ -48,6 +48,8 @@ export interface MixState {
   reverbWet: number;
   swing: number;
   density: number;
+  /** Players sitting out. */
+  out: readonly Instrument[];
 }
 
 export function eventId(instrument: Instrument, midi: number, startBeat: number): string {
