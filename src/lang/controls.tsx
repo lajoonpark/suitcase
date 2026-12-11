@@ -9,10 +9,11 @@ const SWEEP_DEG = 270;
 
 function useControl(label: string, fallback: number) {
   const value = useKnobStore((s) => s.knobs.find((k) => k.label === label)?.value ?? fallback);
+  const added = useKnobStore((s) => s.knobs.find((k) => k.label === label)?.added ?? false);
   const setValue = useKnobStore((s) => s.setValue);
   const grab = useKnobStore((s) => s.grab);
   const release = useKnobStore((s) => s.release);
-  return { value, set: (v: number) => setValue(label, v), grab: () => grab(label), release: () => release(label) };
+  return { value, added, set: (v: number) => setValue(label, v), grab: () => grab(label), release: () => release(label) };
 }
 
 const TICKS = Array.from({ length: 11 }, (_, i) => i * 10);
@@ -28,7 +29,7 @@ const CAP = (() => {
 })();
 
 export function KnobControl({ label, initial }: { label: string; initial?: number }) {
-  const { value, set, grab, release } = useControl(label, initial ?? 50);
+  const { value, added, set, grab, release } = useControl(label, initial ?? 50);
   const drag = useRef<{ y: number; value: number } | null>(null);
   const start = -SWEEP_DEG / 2;
   const angle = start + (value / 100) * SWEEP_DEG;
@@ -61,7 +62,7 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
   };
 
   return (
-    <div className="control">
+    <div className="control" data-new={added || undefined}>
       <div
         className="knob"
         role="slider"
@@ -96,10 +97,10 @@ export function KnobControl({ label, initial }: { label: string; initial?: numbe
 }
 
 export function ToggleControl({ label, initial }: { label: string; initial?: boolean }) {
-  const { value, set, release } = useControl(label, initial ? 1 : 0);
+  const { value, added, set, release } = useControl(label, initial ? 1 : 0);
   const on = value === 1;
   return (
-    <div className="control">
+    <div className="control" data-new={added || undefined}>
       <button
         type="button"
         className="toggle"

@@ -1,5 +1,5 @@
 import { createLibrary, defineComponent, type ElementNode } from "@openuidev/react-lang";
-import { useContext } from "react";
+import { Fragment, useContext } from "react";
 import { z } from "zod/v4";
 import { useBandStore } from "@/band/bandStore";
 import { chairOf, SOUND_NAMES, type Sound } from "@/band/sounds";
@@ -150,7 +150,11 @@ export const Song = defineComponent({
             </ul>
           )}
         </header>
-        <div className="knob-row">{renderNode(controls)}</div>
+        <div className="knob-row">
+          {controls.map((node, i) => (
+            <Fragment key={`${node.typeName}:${String(node.props?.label ?? i)}`}>{renderNode(node)}</Fragment>
+          ))}
+        </div>
       </section>
     );
   },
