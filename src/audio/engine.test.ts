@@ -288,8 +288,13 @@ describe("AudioEngine.render", () => {
 
     const beforeWet = fake.tone!.nodes.length;
     await engine.render([ev("piano", 60, 0)], header, { ...NEUTRAL_MIX, rain: 0.7, crackle: 0.4 }, DEFAULT_CAST);
-    const wetSources = fake.tone!.nodes.slice(beforeWet).filter((n) => n.kind === "ToneBufferSource");
+    const wetNodes = fake.tone!.nodes.slice(beforeWet);
+    const wetSources = wetNodes.filter((n) => n.kind === "ToneBufferSource");
     expect(wetSources.length).toBeGreaterThan(1);
+    const bus = wetNodes.find((n) => n.kind === "Volume")!;
+    const textureGains = wetNodes.filter((n) => n.kind === "Gain" && n.into === bus);
+    expect(textureGains.length).toBe(2);
+    expect(textureGains.every((g) => g.gain.ramps.some(([v]) => v === 0))).toBe(true);
   });
 });
 

@@ -4,7 +4,7 @@ import { formatBars } from "@/lang/format";
 import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
 import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
-import { MAX_NEW_CONTROLS, useKnobStore } from "@/levers/knobStore";
+import { MAX_CONTROLS, MAX_NEW_CONTROLS, useKnobStore } from "@/levers/knobStore";
 import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
@@ -261,7 +261,8 @@ export class SongSession {
           cast = program.players.length;
           useBandStore.getState().setCast(castFrom(program.players));
         }
-        if (program.knobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(program.knobs);
+        const openingKnobs = program.knobs.slice(0, MAX_CONTROLS);
+        if (openingKnobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(openingKnobs);
         knobsFinal = partsStarted || done;
         if (knobsFinal) this.settled = wishes();
       }
@@ -604,7 +605,7 @@ export class SongSession {
         adoptedKnobs += batch.length;
         const landed = useKnobStore.getState().addKnobs(batch);
         for (const label of landed) if (!brought.includes(label)) brought.push(label);
-        if (brought.length) this.newControls = [...brought];
+        if (brought.length && turn === this.directionSeq) this.newControls = [...brought];
         changed = true;
       }
       if (!changed) return;

@@ -129,7 +129,11 @@ export async function renderSong(
 
   await master.ready;
   new tone.ToneBufferSource({ context, url: new tone.ToneAudioBuffer(band) }).connect(master.input).start(0);
-  if (mix.rain > 0 || mix.crackle > 0) createTextures(tone, context, master.bus).set({ rain: mix.rain, crackle: mix.crackle }, 0);
+  if (mix.rain > 0 || mix.crackle > 0) {
+    const textures = createTextures(tone, context, master.bus);
+    textures.set({ rain: mix.rain, crackle: mix.crackle }, 0);
+    textures.fadeOut(Math.max(0, seconds - 2), seconds);
+  }
   // Skip Tone's offline clock loop (~206k synchronous ticks for 10 min): nothing on the master context uses it.
   const song = await (context.rawContext as OfflineAudioContext).startRendering();
   return { channels: [song.getChannelData(0), song.getChannelData(1)], sampleRate: SAMPLE_RATE };

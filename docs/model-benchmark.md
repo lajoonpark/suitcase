@@ -61,3 +61,13 @@ OpenRouter allows a free model 20 requests a minute and 50 a day, or 1,000 a day
 | before | A Coat With No One In It, 62 BPM | 38 | 29% | 9% |
 | after | Quick Joy, 152 BPM | 34 | 6% | 0% |
 | after | Rain On An Empty Platform, 62 BPM | 26 | 4% | 0% |
+
+## Mid-song controls (Plan C)
+
+To measure how reliably the model builds controls and swaps players on fresh mid-song directions (`"make it rain"`, `"now make it hopeful"`, `"faster"`, `"swap the piano for a violin"`), run:
+
+```bash
+DIRECTIONS="make it rain|now make it hopeful|faster|swap the piano for a violin" SECTIONS=2 npx tsx scripts/bench-live.ts
+```
+
+Not run yet in this environment (`OPENROUTER_API_KEY` is not set in the shell). Run 3 passes with a live key to verify that `"make it rain"` pulls `rain:+`, `"swap the piano for a violin"` emits `Player("violin")`, `"faster"` usually emits `[]`, and median section time stays within 15% of the Plan A baseline above.

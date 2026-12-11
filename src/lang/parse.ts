@@ -40,15 +40,18 @@ function toHeader(props: Record<string, unknown>): SongHeader | null {
   };
 }
 
+const MAX_LABEL_CHARS = 80;
+
 function toKnob(node: ElementNode): KnobSpec | null {
   const { label, levers, value } = node.props;
   if (typeof label !== "string") return null;
+  const trimmed = label.slice(0, MAX_LABEL_CHARS);
   const pulls = parseLevers(typeof levers === "string" ? levers : "");
   if (node.typeName === "Toggle") {
-    return { kind: "toggle", label, value: value === true ? 1 : 0, levers: pulls };
+    return { kind: "toggle", label: trimmed, value: value === true ? 1 : 0, levers: pulls };
   }
   const v = typeof value === "number" && Number.isFinite(value) ? value : 50;
-  return { kind: "knob", label, value: Math.min(100, Math.max(0, v)), levers: pulls };
+  return { kind: "knob", label: trimmed, value: Math.min(100, Math.max(0, v)), levers: pulls };
 }
 
 /** A part on its own: its arguments are plain values, so it holds no brackets outside its strings. */

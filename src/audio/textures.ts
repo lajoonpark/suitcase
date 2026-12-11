@@ -5,6 +5,8 @@ import type { ToneModule } from "./samples";
 /** Ambient layers beside the band: silent and unbuilt until a control asks for them. */
 export interface Textures {
   set(levels: Record<Texture, number>, rampSec: number): void;
+  /** Schedule a smooth fade to silence at the end of an offline render. */
+  fadeOut(fromSec: number, toSec: number): void;
   stop(): void;
 }
 
@@ -29,16 +31,16 @@ function seeded(seed: number): () => number {
   };
 }
 
-/** Blend the last 50 ms into the first so looped noise never ticks at the seam. */
+/** Blend the extra 50 ms tail into the start and trim it so the loop wraps with no discontinuity. */
 function crossfadeLoop(channels: Float32Array[]): Float32Array[] {
-  for (const ch of channels) {
-    const n = ch.length;
+  return channels.map((ch) => {
+    const loopLen = ch.length - SEAM_SAMPLES;
     for (let i = 0; i < SEAM_SAMPLES; i++) {
       const t = i / SEAM_SAMPLES;
-      ch[i] = ch[i] * t + ch[n - SEAM_SAMPLES + i] * (1 - t);
+      ch[i] = ch[i] * t + ch[loopLen + i] * (1 - t);
     }
-  }
-  return channels;
+    return ch.subarray(0, loopLen);
+  });
 }
 
 let pinkNoise: Float32Array[] | null = null;
@@ -48,7 +50,7 @@ let crackleNoise: Float32Array[] | null = null;
 function makePink(): Float32Array[] {
   if (pinkNoise) return pinkNoise;
   const rand = seeded(0x5241494e);
-  const len = SAMPLE_RATE * RAIN_SEC;
+  const len = SAMPLE_RATE * RAIN_SEC + SEAM_SAMPLES;
   pinkNoise = crossfadeLoop(
     Array.from({ length: 2 }, () => {
       const out = new Float32Array(len);
@@ -79,7 +81,7 @@ function makePink(): Float32Array[] {
 function makeBrown(): Float32Array[] {
   if (brownNoise) return brownNoise;
   const rand = seeded(0x524f4f46);
-  const len = SAMPLE_RATE * RAIN_SEC;
+  const len = SAMPLE_RATE * RAIN_SEC + SEAM_SAMPLES;
   brownNoise = crossfadeLoop(
     Array.from({ length: 2 }, () => {
       const out = new Float32Array(len);
@@ -99,7 +101,8 @@ function makeBrown(): Float32Array[] {
 function makeCrackle(): Float32Array[] {
   if (crackleNoise) return crackleNoise;
   const rand = seeded(0x56494e59);
-  const len = SAMPLE_RATE * CRACKLE_SEC;
+  const loopLen = SAMPLE_RATE * CRACKLE_SEC;
+  const len = loopLen + SEAM_SAMPLES;
   const channels = [new Float32Array(len), new Float32Array(len)];
   // Faint surface hiss
   for (let c = 0; c < 2; c++) {
@@ -112,10 +115,10 @@ function makeCrackle(): Float32Array[] {
       channels[c][i] = h;
     }
   }
-  // ~48 clicks over 4 s (~12/s) at mixed levels and stereo positions
+  // ~48 clicks over 4 s (~12/s) at mixed levels and stereo positions, kept inside the loop body
   const clicks = 48;
   for (let n = 0; n < clicks; n++) {
-    const start = Math.floor(rand() * (len - 120));
+    const start = Math.floor(rand() * (loopLen - 120));
     const amp = (0.12 + rand() ** 2 * 0.65) * (rand() < 0.5 ? 1 : -1);
     const pan = 0.25 + rand() * 0.5;
     const decay = 8 + rand() * 34; // ~0.2..1 ms impulse tail
@@ -149,6 +152,8 @@ function setGain(node: Gain, target: number, rampSec: number) {
 export function createTextures(tone: ToneModule, context: BaseContext, output: ToneAudioNode): Textures {
   let rainGain: Gain | null = null;
   let crackleGain: Gain | null = null;
+  let rainTarget = 0;
+  let crackleTarget = 0;
 
   const startRain = () => {
     const gain = new tone.Gain({ context, gain: 0 }).connect(output);
@@ -169,14 +174,28 @@ export function createTextures(tone: ToneModule, context: BaseContext, output: T
     crackleGain = gain;
   };
 
+  const fadeLayer = (node: Gain | null, target: number, fromSec: number, toSec: number) => {
+    if (!node || target <= 0) return;
+    node.gain.setValueAtTime(target, Math.max(0, fromSec));
+    node.gain.linearRampToValueAtTime(0, Math.max(0.01, toSec));
+  };
+
   return {
     set(levels, rampSec) {
       if (levels.rain > 0 && !rainGain) startRain();
-      if (rainGain) setGain(rainGain, levelGain(levels.rain, RAIN_MAX_GAIN), rampSec);
+      rainTarget = levelGain(levels.rain, RAIN_MAX_GAIN);
+      if (rainGain) setGain(rainGain, rainTarget, rampSec);
       if (levels.crackle > 0 && !crackleGain) startCrackle();
-      if (crackleGain) setGain(crackleGain, levelGain(levels.crackle, CRACKLE_MAX_GAIN), rampSec);
+      crackleTarget = levelGain(levels.crackle, CRACKLE_MAX_GAIN);
+      if (crackleGain) setGain(crackleGain, crackleTarget, rampSec);
+    },
+    fadeOut(fromSec, toSec) {
+      fadeLayer(rainGain, rainTarget, fromSec, toSec);
+      fadeLayer(crackleGain, crackleTarget, fromSec, toSec);
     },
     stop() {
+      rainTarget = 0;
+      crackleTarget = 0;
       if (rainGain) setGain(rainGain, 0, 0.08);
       if (crackleGain) setGain(crackleGain, 0, 0.08);
     },

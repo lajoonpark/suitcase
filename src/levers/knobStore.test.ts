@@ -41,12 +41,19 @@ describe("useKnobStore", () => {
     });
 
     it("replaces an existing control with the same label in different capitals in place", () => {
-      useKnobStore.getState().addKnobs([k("LONELINESS", 85, "tempo:-,space:+")]);
+      const added = useKnobStore.getState().addKnobs([k("LONELINESS", 85, "tempo:-,space:+")]);
+      expect(added).toEqual([]);
       const knobs = useKnobStore.getState().knobs;
       expect(knobs).toHaveLength(2);
       expect(knobs[0]).toMatchObject({ label: "loneliness", value: 85 });
       expect(knobs[0].levers).toHaveLength(2);
       expect(knobs[0].added).toBeFalsy();
+    });
+
+    it("caps control labels at 80 characters", () => {
+      const long = "r".repeat(120);
+      useKnobStore.getState().addKnobs([k(long, 60, "rain:+")]);
+      expect(useKnobStore.getState().knobs.at(-1)!.label).toHaveLength(80);
     });
 
     it("drops the oldest added control when the desk is full, and never drops an opening one", () => {

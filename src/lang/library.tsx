@@ -119,8 +119,8 @@ function SongMeta({ musicKey, scale, bpm }: { musicKey: string; scale: string; b
 /** The controls array holds two kinds of thing: who plays (one per chair, the last one named), and what the listener can turn. */
 function splitControls(nodes: unknown): { players: ElementNode[]; controls: ElementNode[] } {
   const all = Array.isArray(nodes) ? (nodes as ElementNode[]) : [];
-  const seats = new Map(all.filter((n) => n?.typeName === "Player").map((n) => [chairOf(n.props.sound as Sound), n]));
-  return { players: [...seats.values()], controls: all.filter((n) => n?.typeName !== "Player") };
+  const seats = new Map(all.filter((n): n is ElementNode => !!n && n.typeName === "Player").map((n) => [chairOf(n.props.sound as Sound), n]));
+  return { players: [...seats.values()], controls: all.filter((n): n is ElementNode => !!n && n.typeName !== "Player") };
 }
 
 export const Song = defineComponent({

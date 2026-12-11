@@ -20,26 +20,30 @@ interface KnobState {
   release(label: string): void;
 }
 
+const MAX_LABEL_CHARS = 80;
+
 const clampFor = (knob: KnobSpec, v: number) =>
   knob.kind === "toggle" ? (v ? 1 : 0) : Math.min(100, Math.max(0, Number.isFinite(v) ? v : 50));
 
+const trimLabel = (label: string) => label.slice(0, MAX_LABEL_CHARS);
 const sameLabel = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export const useKnobStore = create<KnobState>((set) => ({
   knobs: [],
   lastReleaseAt: 0,
   grabbedAt: 0,
-  setKnobs: (knobs) => set({ knobs }),
+  setKnobs: (knobs) => set({ knobs: knobs.map((k) => ({ ...k, label: trimLabel(k.label) })) }),
   addKnobs: (incoming) => {
-    const landed: string[] = [];
+    const added: string[] = [];
     set((s) => {
       const next = [...s.knobs];
-      for (const item of incoming.slice(0, MAX_NEW_CONTROLS)) {
-        const index = next.findIndex((k) => sameLabel(k.label, item.label));
+      for (const raw of incoming.slice(0, MAX_NEW_CONTROLS)) {
+        const label = trimLabel(raw.label);
+        const item = { ...raw, label };
+        const index = next.findIndex((k) => sameLabel(k.label, label));
         if (index >= 0) {
           const existing = next[index];
           next[index] = { ...existing, kind: item.kind, levers: item.levers, value: clampFor(item, item.value) };
-          landed.push(existing.label);
           continue;
         }
         if (next.length >= MAX_CONTROLS) {
@@ -48,11 +52,11 @@ export const useKnobStore = create<KnobState>((set) => ({
           next.splice(oldest, 1);
         }
         next.push({ ...item, value: clampFor(item, item.value), added: true });
-        landed.push(item.label);
+        added.push(label);
       }
       return { knobs: next };
     });
-    return landed;
+    return added;
   },
   setValue: (label, value) =>
     set((s) => ({ knobs: s.knobs.map((k) => (k.label === label ? { ...k, value: clampFor(k, value) } : k)) })),

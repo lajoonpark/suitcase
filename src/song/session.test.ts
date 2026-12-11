@@ -944,4 +944,14 @@ describe("the desk grows", () => {
     await again.settle();
     expect(useKnobStore.getState().knobs.map((k) => k.label)).toEqual(["a", "b", "c", "vinyl", "thunder"]);
   });
+
+  it("caps opening controls at five and truncates overlong labels so tapes always validate", async () => {
+    const b = bench();
+    const many = [1, 2, 3, 4, 5, 6].map((i) => `Knob("${"k".repeat(95)}${i}", "space:+", 50)`).join(", ");
+    b.replies.push(answer([...barLines(1), ...barLines(2)], `[${many}]`));
+    await b.session.compose("many knobs");
+    const knobs = useKnobStore.getState().knobs;
+    expect(knobs).toHaveLength(5);
+    expect(knobs.every((k) => k.label.length <= 80)).toBe(true);
+  });
 });
