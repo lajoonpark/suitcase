@@ -132,7 +132,7 @@ export const Song = defineComponent({
     key: z.string().describe('Tonic, e.g. "A", "F#"'),
     scale: z.string().describe('"major", "minor", "dorian", ...'),
     bars: z.number().describe("How many bars this answer holds"),
-    knobs: z.array(z.union([Player.ref, Knob.ref, Toggle.ref])).describe("The four players, then 2 to 4 controls made for this prompt"),
+    knobs: z.array(z.union([Player.ref, Knob.ref, Toggle.ref])).describe("The four players, then 2 to 3 controls made for this prompt"),
     parts: z
       .array(z.union([DrumPattern.ref, Chord.ref, Note.ref]))
       .describe("All musical parts, one per line, in writing order"),

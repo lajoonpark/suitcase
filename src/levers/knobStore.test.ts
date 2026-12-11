@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { k } from "@/test/helpers";
-import { useKnobStore } from "./knobStore";
+import { MAX_CONTROLS, MAX_NEW_CONTROLS, useKnobStore } from "./knobStore";
 
 describe("useKnobStore", () => {
   beforeEach(() => {
@@ -25,5 +25,39 @@ describe("useKnobStore", () => {
     const before = useKnobStore.getState().lastReleaseAt;
     useKnobStore.getState().release("loneliness");
     expect(useKnobStore.getState().lastReleaseAt).toBeGreaterThan(before);
+  });
+
+  describe("addKnobs", () => {
+    it("appends new controls marked added, taking at most two", () => {
+      expect([MAX_CONTROLS, MAX_NEW_CONTROLS]).toEqual([5, 2]);
+      useKnobStore.getState().addKnobs([k("rain", 60, "rain:+"), k("vinyl", 40, "crackle:+"), k("extra", 50, "space:+")]);
+      const knobs = useKnobStore.getState().knobs;
+      expect(knobs.map((x) => [x.label, !!x.added])).toEqual([
+        ["loneliness", false],
+        ["hope", false],
+        ["rain", true],
+        ["vinyl", true],
+      ]);
+    });
+
+    it("replaces an existing control with the same label in different capitals in place", () => {
+      useKnobStore.getState().addKnobs([k("LONELINESS", 85, "tempo:-,space:+")]);
+      const knobs = useKnobStore.getState().knobs;
+      expect(knobs).toHaveLength(2);
+      expect(knobs[0]).toMatchObject({ label: "loneliness", value: 85 });
+      expect(knobs[0].levers).toHaveLength(2);
+      expect(knobs[0].added).toBeFalsy();
+    });
+
+    it("drops the oldest added control when the desk is full, and never drops an opening one", () => {
+      useKnobStore.getState().setKnobs([k("a", 50, "tempo:+"), k("b", 50, "space:+"), k("c", 50, "swing:+")]);
+      useKnobStore.getState().addKnobs([k("rain", 60, "rain:+"), k("vinyl", 40, "crackle:+")]);
+      useKnobStore.getState().addKnobs([k("thunder", 80, "loudness:+")]);
+      expect(useKnobStore.getState().knobs.map((x) => x.label)).toEqual(["a", "b", "c", "vinyl", "thunder"]);
+
+      useKnobStore.getState().setKnobs(["a", "b", "c", "d", "e"].map((n) => k(n, 50, "tempo:+")));
+      useKnobStore.getState().addKnobs([k("rain", 60, "rain:+")]);
+      expect(useKnobStore.getState().knobs.map((x) => x.label)).toEqual(["a", "b", "c", "d", "e"]);
+    });
   });
 });

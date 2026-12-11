@@ -373,6 +373,19 @@ describe("SuitcaseApp", () => {
     expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/link1`);
   });
 
+  it("announces when a mid-song direction adds one or two controls", async () => {
+    await playSong();
+    replies.next.push(bars(2).replace("[],", '[Knob("rain", "rain:+", 60)],'));
+    type("make it rain");
+    await press("Tell the band");
+    expect(screen.getByRole("status")).toHaveTextContent("Heard: “make it rain”. Try the new knob.");
+
+    replies.next.push(bars(2).replace("[],", '[Knob("storm", "rain:+", 80), Knob("vinyl", "crackle:+", 50)],'));
+    type("stormy old record");
+    await press("Tell the band");
+    expect(screen.getByRole("status")).toHaveTextContent("Heard: “stormy old record”. Try the new controls.");
+  });
+
   describe("opened from a link", () => {
     const open = (shared: SharedTape, id?: string) => {
       cleanup();

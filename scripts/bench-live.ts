@@ -17,7 +17,8 @@ import { buildMessages, OPENING_BARS, type ComposeRequest } from "../src/lang/pr
 import { DEFAULT_MODEL, streamCompletion } from "../src/server/openrouter";
 
 const PROMPTS = ["a sad, lonely melody that will make me sad", "an upbeat chase scene", "quick joy"];
-const SONGS = Number(process.env.SONGS ?? PROMPTS.length);
+const DIRECTIONS = (process.env.DIRECTIONS ?? "").split("|").filter(Boolean);
+const SONGS = Number(process.env.SONGS ?? (DIRECTIONS.length || PROMPTS.length));
 const SECTIONS = Number(process.env.SECTIONS ?? 8);
 const SECTION_BARS = Number(process.env.SECTION_BARS ?? 2);
 
@@ -78,7 +79,9 @@ async function main() {
   const model = process.argv[2] ?? DEFAULT_MODEL;
   const totals: number[] = [];
   let spent = 0;
-  for (const prompt of PROMPTS.slice(0, SONGS)) {
+  for (let s = 0; s < SONGS; s++) {
+    const prompt = PROMPTS[s % PROMPTS.length];
+    const dir = DIRECTIONS[s] ?? "now make it hopeful";
     const opening = await write(apiKey, model, { mode: "new", prompt });
     totals.push(opening.total);
     spent += opening.cost;
@@ -88,18 +91,21 @@ async function main() {
       continue;
     }
     const barSec = 240 / header.bpm;
-    console.log(`\n## ${prompt}: ${header.title}, ${header.key} ${header.scale}, ${header.bpm} BPM, ${knobs.length} knobs, band: ${players.join(", ") || "none named"}`);
+    console.log(`\n## ${prompt} (${dir}): ${header.title}, ${header.key} ${header.scale}, ${header.bpm} BPM, ${knobs.length} knobs, band: ${players.join(", ") || "none named"}`);
     console.log(`1..2: ${describe(opening, 1, OPENING_BARS, barSec)}`);
     if (process.env.SHOW) console.log(opening.text);
     const bars = formatBars(opening.program, 1, OPENING_BARS);
+    const dirAt = DIRECTIONS.length ? 0 : Math.floor(SECTIONS / 2);
     for (let i = 0; i < SECTIONS; i++) {
       const from = OPENING_BARS + 1 + i * SECTION_BARS;
       const to = from + SECTION_BARS - 1;
       const ending = i === SECTIONS - 1;
+      const fresh = !ending && i === dirAt;
       const section = await write(apiKey, model, {
         mode: ending ? "ending" : "next",
         prompt,
-        direction: i >= SECTIONS / 2 ? "now make it hopeful" : undefined,
+        direction: i >= dirAt ? dir : undefined,
+        ...(fresh && { fresh: true }),
         knobs: knobs.map((k) => ({ label: k.label, value: k.kind === "toggle" ? k.value * 100 : k.value })),
         context: songMemory(header, bars, from, to),
         band: playersOf(castFrom(players)).map((sound) => ({ sound })),
@@ -108,8 +114,13 @@ async function main() {
       });
       totals.push(section.total);
       spent += section.cost;
-      console.log(`${from}..${to}${ending ? " (ending)" : ""}: ${describe(section, from, to, barSec)}`);
-      if (process.env.SHOW && (i === 0 || ending)) console.log(section.text);
+      const extras = [
+        ...section.program.players.map((p) => `Player(${p})`),
+        ...section.program.knobs.map((k) => `${k.kind}(${k.label}:${k.levers.map((l) => `${l.lever}:${l.dir > 0 ? "+" : "-"}`).join(",")})`),
+      ];
+      const tag = ending ? " (ending)" : fresh ? ` (fresh "${dir}" -> ${extras.join(", ") || "[]"})` : "";
+      console.log(`${from}..${to}${tag}: ${describe(section, from, to, barSec)}`);
+      if (process.env.SHOW && (i === 0 || fresh || ending)) console.log(section.text);
       for (const [bar, lines] of formatBars(section.program, from, to)) bars.set(bar, lines);
     }
     console.log(`repeats: ${repeats(bars)}`);

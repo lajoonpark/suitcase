@@ -43,6 +43,8 @@ export interface KnobSpec {
   /** knob 0..100, toggle 0 | 1 */
   value: number;
   levers: LeverPull[];
+  /** Added mid-song in response to something the listener said. */
+  added?: boolean;
 }
 
 /** How loud the listener wants each player: 0 is silent, 1 the usual. */

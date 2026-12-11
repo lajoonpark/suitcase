@@ -30,6 +30,7 @@ export function readTape(tape: SharedTape): OpenTape | null {
   if (!events.length) return null;
   const lastBar = events.reduce((last, e) => Math.max(last, barOf(e.startBeat + e.lengthBeats - 0.01)), 1);
   const bars = Math.min(maxBar, lastBar);
+  const added = new Set((tape.desk.added ?? []).map((label) => label.trim().toLowerCase()));
   return {
     header: {
       title: tapeTitle(tape.program),
@@ -39,7 +40,10 @@ export function readTape(tape: SharedTape): OpenTape | null {
       bars,
     },
     cast: castFrom(program.players),
-    knobs: program.knobs.slice(0, MAX_KNOBS).map((k) => ({ ...k, label: k.label.slice(0, MAX_LABEL_CHARS) })),
+    knobs: program.knobs.slice(0, MAX_KNOBS).map((k) => {
+      const label = k.label.slice(0, MAX_LABEL_CHARS);
+      return added.has(label.trim().toLowerCase()) ? { ...k, label, added: true } : { ...k, label };
+    }),
     events,
     written: formatBars(program, 1, bars),
   };

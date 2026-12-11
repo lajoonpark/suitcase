@@ -835,3 +835,113 @@ describe("a tape", () => {
     expect(again.bars()).toEqual([1, 2, 3]);
   });
 });
+
+describe("the desk grows", () => {
+  const withControls = (controls: string, req: ComposeRequest, note = "E5") => {
+    const lines = section(req, note);
+    return [lines[0].replace("[],", `[${controls}],`), ...lines.slice(1)];
+  };
+
+  async function playing() {
+    const b = bench();
+    await b.session.compose("sad");
+    await b.playTo(6);
+    b.state.beat = 1;
+    return b;
+  }
+
+  it("adopts a new knob as soon as its line streams, before notes, and only on the fresh answer", async () => {
+    const b = await playing();
+    let finish!: () => void;
+    b.state.hold = new Promise((r) => (finish = r));
+    b.replies.push((req) => [
+      `root = Song("Empty Rooms", 70, "A", "minor", ${req.toBar! - req.fromBar! + 1}, [\n  Knob("rain", "rain:+,brightness:-", 60)\n], [\n`,
+      `${barLines(req.fromBar!).join(",\n")}\n])\n`,
+    ]);
+    b.session.steer("make it rain");
+    await b.settle();
+    // Adopted before finishing or notes arrive
+    expect(useKnobStore.getState().knobs.map((k) => k.label)).toContain("rain");
+    expect(b.session.source).toContain('Knob("rain", "rain:+,brightness:-", 60)');
+    expect(b.session.newControls).toEqual(["rain"]);
+    expect(b.calls.at(-1)!.req.fresh).toBe(true);
+    finish();
+    await b.settle();
+
+    // No extra request follows from the new knob's starting value
+    const askedAfter = b.calls.length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(b.calls).toHaveLength(askedAfter);
+
+    // Next section is not fresh and ignores knobs/players in its answer
+    b.replies.push((req) => withControls('Player("violin"), Knob("rogue", "space:+", 80)', req));
+    await b.playTo(b.session.header!.bars * 4 - 2);
+    expect(b.calls.at(-1)!.req.fresh).toBeFalsy();
+    expect(useKnobStore.getState().knobs.map((k) => k.label)).not.toContain("rogue");
+    expect(useBandStore.getState().cast.piano).toBe("upright piano");
+  });
+
+  it("adopts at most one control when a fresh answer breaks off after the knob and is retried", async () => {
+    const b = await playing();
+    b.replies.push(
+      ['root = Song("Empty Rooms", 70, "A", "minor", 2, [\n  Knob("rain", "rain:+,brightness:-", 60)\n], [\n'],
+      (req) => withControls('Knob("rainfall", "rain:+", 70)', req),
+    );
+    b.session.steer("make it rain");
+    await b.settle();
+    await vi.advanceTimersByTimeAsync(1500);
+    const added = useKnobStore.getState().knobs.filter((k) => k.added);
+    expect(added.map((k) => k.label)).toEqual(["rain"]);
+  });
+
+  it("still marks a second direction fresh when given while the first is being written", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.state.writeMs = 800;
+    await b.playTo(6);
+    b.replies.push(
+      (req) => withControls('Knob("rain", "rain:+", 60)', req),
+      (req) => withControls('Knob("vinyl", "crackle:+", 50)', req),
+    );
+    b.session.steer("make it rain");
+    await vi.advanceTimersByTimeAsync(200);
+    // First answer already landed or in-flight; send a second direction
+    b.session.steer("old vinyl record");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(b.calls.some((c) => c.req.direction === "old vinyl record" && c.req.fresh === true)).toBe(true);
+    expect(useKnobStore.getState().knobs.map((k) => k.label)).toContain("vinyl");
+  });
+
+  it("changes a player in a fresh answer and updates the desk source", async () => {
+    const b = await playing();
+    b.replies.push((req) => withControls('Player("violin")', req));
+    b.session.steer("swap the piano for a violin");
+    await b.settle();
+    expect(useBandStore.getState().cast.piano).toBe("violin");
+    expect(b.session.source).toContain('Player("violin")');
+  });
+
+  it("keeps room for a new control on a reloaded tape that already had five controls with two added", async () => {
+    const b = await playing();
+    useKnobStore.getState().setKnobs([
+      { kind: "knob", label: "a", value: 50, levers: [] },
+      { kind: "knob", label: "b", value: 50, levers: [] },
+      { kind: "knob", label: "c", value: 50, levers: [] },
+    ]);
+    useKnobStore.getState().addKnobs([
+      { kind: "knob", label: "rain", value: 60, levers: [] },
+      { kind: "knob", label: "vinyl", value: 40, levers: [] },
+    ]);
+    const saved = b.session.record()!;
+    expect(saved.desk.added).toEqual(["rain", "vinyl"]);
+
+    const again = bench();
+    expect(again.session.load(saved, "t5")).toBe(true);
+    again.replies.push((req) => withControls('Knob("thunder", "loudness:+", 75)', req));
+    again.session.continue();
+    await again.settle();
+    again.session.steer("add thunder");
+    await again.settle();
+    expect(useKnobStore.getState().knobs.map((k) => k.label)).toEqual(["a", "b", "c", "vinyl", "thunder"]);
+  });
+});

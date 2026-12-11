@@ -46,4 +46,12 @@ describe("readTape", () => {
     expect(open.header.bars).toBe(1);
     expect(open.events).toHaveLength(1);
   });
+
+  it("remembers which controls were added mid-song, and still reads older tapes without that field", () => {
+    const withAdded = readTape({ ...tape(), desk: { ...tape().desk, added: ["loneliness"] } })!;
+    expect(withAdded.knobs.find((k) => k.label === "loneliness")?.added).toBe(true);
+    expect(withAdded.knobs.find((k) => k.label !== "loneliness")?.added).toBeFalsy();
+    const older = readTape(tape())!;
+    expect(older.knobs.every((k) => !k.added)).toBe(true);
+  });
 });

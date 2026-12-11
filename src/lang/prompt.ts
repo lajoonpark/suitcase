@@ -19,6 +19,8 @@ const requestShape = z.object({
   prompt: z.string().trim().min(1).max(300),
   /** What the listener last told the band while the song was playing. */
   direction: z.string().trim().min(1).max(300).optional(),
+  /** The direction has not been answered yet: this answer may change the desk and the band. */
+  fresh: z.boolean().optional(),
   context: z.string().max(16_000).optional(),
   knobs: z
     .array(z.object({ label: z.string().max(80), value: z.number().min(0).max(100) }))
@@ -46,7 +48,7 @@ const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes
 
 Write root = Song(...) with every part inline in its arrays, one component per line, in this exact order:
 1. The Song header (title, bpm, key, scale, and how many bars this answer holds).
-2. When you open a song: first the band, one Player for each of the four chairs, chosen for this feeling. Then, in the same array, 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes. After the opening the band and the controls exist already, so write [].
+2. When you open a song: first the band, one Player for each of the four chairs, chosen for this feeling. Then, in the same array, 2 to 3 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, rain (rain on the window), crackle (old vinyl), with + or - for the direction that turning the control up pushes. Use rain or crackle only when the feeling really has rain or an old record in it. After the opening write [], unless told the listener just said something new that calls for a new control or a different instrument.
 3. One DrumPattern for the bars you were asked for (a second one only for a fill in the last bar).
 4. Then the music bar by bar, because each bar plays as soon as it is written: for the first bar, its Chord(s), then its bass Notes, then its piano Notes; then the same for the next bar. Never go back to an earlier bar, and stop after the last bar you were asked for.`;
 
@@ -85,6 +87,20 @@ const NEXT_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [], [
   Note("piano", "G4", 4, 3, 2, 0.65)
 ])`;
 
+/** Answering "make it rain" mid-song: one new control in the first array, then the next bars. */
+const RAIN_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
+  Knob("rain", "rain:+,brightness:-", 60)
+], [
+  DrumPattern(5, 2, "x...............", "........x.......", "x...x...x...x..."),
+  Chord("Dm7", 5, 1, 4, true),
+  Note("bass", "D2", 5, 1, 4, 0.75),
+  Note("piano", "F4", 5, 1, 2, 0.65),
+  Note("piano", "E4", 5, 3, 2, 0.6),
+  Chord("Am7", 6, 1, 4, true),
+  Note("bass", "A2", 6, 1, 4, 0.75),
+  Note("piano", "C4", 6, 1, 3, 0.6)
+])`;
+
 const RULES = [
   "Write exactly one parts array: open it after the controls, put every DrumPattern, Chord and Note straight into it, and close it once, after the last note of the last bar. No array per bar, no arrays inside it, no named parts, nothing after the closing ]).",
   "Cast the band for the feeling. Melody: upright piano, music box or violin. Chords: acoustic guitar, electric guitar or harp. Bass: electric bass, upright bass or synth bass. Drums: drum kit, brushes or drum machine. Choose the usual piano, acoustic guitar, electric bass and drum kit only when nothing else fits better.",
@@ -119,7 +135,7 @@ export function systemPrompt(): string {
     (prompt, advice) => prompt.replace(advice, ""),
     generateSystemPrompt({
       library: spec as LibrarySpec,
-      promptOptions: { preamble: PREAMBLE, examples: [OPENING_EXAMPLE, NEXT_EXAMPLE], additionalRules: RULES },
+      promptOptions: { preamble: PREAMBLE, examples: [OPENING_EXAMPLE, NEXT_EXAMPLE, RAIN_EXAMPLE], additionalRules: RULES },
     }),
   );
   return cachedSystemPrompt;
@@ -147,6 +163,10 @@ function userMessage(req: ComposeRequest): string {
     req.mode === "ending"
       ? `These are the last bars of the song. Write bars ${from}..${to} as its ending: slow the movement down, resolve to the home chord, and let the final chord and notes ring through the last bar.`
       : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
+  const closing =
+    req.fresh && req.direction
+      ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.`
+      : `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`;
   return [
     `The listener's prompt: "${req.prompt}"`,
     `The song so far:\n${req.context ?? ""}`,
@@ -154,7 +174,7 @@ function userMessage(req: ComposeRequest): string {
     ...(req.band?.length ? [`The band right now. Write for what they hold:\n${bandLines(req.band)}`] : []),
     ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
     task,
-    `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`,
+    closing,
   ].join("\n\n");
 }
 
