@@ -32,6 +32,25 @@ import styles from "./suitcase.module.css";
 
 /** Bars arrive in bursts. A song is put on the shelf once its newest ones have settled. */
 const SAVE_AFTER_MS = 250;
+/** How long a new knob falls before it hits the desk: `drop-in` in globals.css lands 60% of the way through 520 ms. */
+const KNOB_LANDS_MS = 310;
+/** The studio rattles: a hard jolt down, then it settles. */
+const THUD: Keyframe[] = [
+  { transform: "none" },
+  { transform: "translate(0, 7px)", offset: 0.12 },
+  { transform: "translate(-4px, -3px)", offset: 0.32 },
+  { transform: "translate(3px, 2px)", offset: 0.52 },
+  { transform: "translate(-1px, -1px)", offset: 0.74 },
+  { transform: "none" },
+];
+
+/** Shake everything on screen but the open sheets, once the band has taken a direction in. */
+function thud(app: HTMLElement | null, delay: number) {
+  if (!app || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  for (const part of app.querySelectorAll<HTMLElement>(":scope > :not(dialog)")) {
+    part.animate?.(THUD, { duration: 420, delay, easing: "ease-out" });
+  }
+}
 
 function download(bytes: Uint8Array, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
@@ -54,6 +73,7 @@ function statusText(session: SongSession, ended: boolean, replaying: boolean): s
   if (session.onTape) return `On tape: “${session.prompt}”`;
   if (session.ending) return replaying ? "Playing it again" : "Bringing it home…";
   if (!session.direction) return "Playing until you end it";
+  if (session.heeding) return `The band is working on “${session.direction}”…`;
   const invite = session.newControls.length > 1 ? ". Try the new controls." : session.newControls.length === 1 ? ". Try the new knob." : "";
   return `Heard: “${session.direction}”${invite}`;
 }
@@ -74,6 +94,7 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const [sharedDamaged, setSharedDamaged] = useState(false);
   /** The tape the song was last kept on. When it is gone from the shelf, the listener erased it. */
   const keptId = useRef<string | null>(null);
+  const appRef = useRef<HTMLDivElement>(null);
   /** The last link made or opened for this session, so off-shelf songs don't mint duplicates. */
   const lastLink = useRef<{ id: string; of: string } | null>(null);
   const { timeline, engine, session } = useMemo(() => {
@@ -109,7 +130,11 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
     };
   }, [keep]);
 
-  const { header, state } = session;
+  const { header, state, heard } = session;
+  useEffect(() => {
+    if (heard) thud(appRef.current, session.newControls.length ? KNOB_LANDS_MS : 0);
+  }, [heard, session]);
+
   useEffect(() => {
     if (!header) return;
     const timer = setTimeout(keep, SAVE_AFTER_MS);
@@ -234,9 +259,11 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const onAir = hasTake && session.live && !session.ending && !ended;
   const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
   const status = statusText(session, ended, replaying);
+  /** The AI has been asked something and hasn't answered yet. */
+  const thinking = session.state === "streaming" || session.heeding;
 
   return (
-    <div className={styles.app}>
+    <div ref={appRef} className={styles.app}>
       <header className={styles.beam}>
         <h1 className={styles.wordmark}>Suitcase</h1>
         <p className={styles.tagline}>a band in your suitcase</p>
@@ -255,7 +282,7 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
         </span>
       </header>
 
-      <main className={styles.glass} aria-label="The band, through the studio glass">
+      <main className={styles.glass} aria-label="The band, through the studio glass" data-thinking={thinking || undefined}>
         <Room timeline={timeline} clock={engine} scale={session.header?.scale ?? ""} cast={cast} />
         <div className={styles.notes}>
           <Stage
@@ -305,7 +332,13 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
         talk={
           <>
             <PromptBar value={prompt} onChange={setPrompt} onCompose={compose} onSteer={onAir ? steer : undefined} hasSong={hasSong}>
-              <p className={styles.status} role="status" aria-live="polite" data-error={session.state === "error" || !!session.notice || undefined}>
+              <p
+                className={styles.status}
+                role="status"
+                aria-live="polite"
+                data-error={session.state === "error" || !!session.notice || undefined}
+                data-thinking={thinking || undefined}
+              >
                 {status}
               </p>
             </PromptBar>

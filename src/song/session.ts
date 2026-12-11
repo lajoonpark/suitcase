@@ -180,6 +180,8 @@ export class SongSession {
   private earlier: string[] = [];
   /** Labels of the controls the latest direction brought. */
   newControls: string[] = [];
+  /** Counts the directions the band has taken in: it goes up when the latest one is first answered. */
+  heard = 0;
 
   private composeAbort: AbortController | null = null;
   private section: Section | null = null;
@@ -517,6 +519,16 @@ export class SongSession {
     this.steerNext = false;
   }
 
+  /** The latest direction is still being thought over: nothing has come back for it yet. */
+  get heeding(): boolean {
+    return this.canSteer() && this.directionSeq > Math.max(this.answeredDirection, this.adoptedDirection);
+  }
+
+  /** Something has come back for this direction. Only the latest one counts as heard. */
+  private hear(turn: number): void {
+    if (turn === this.directionSeq && this.heeding) this.heard++;
+  }
+
   private canSteer(): boolean {
     return this.live && !this.ending && this.state === "playing";
   }
@@ -623,6 +635,7 @@ export class SongSession {
       }
       if (!changed) return;
       adoptedHere = true;
+      this.hear(turn);
       this.adoptedDirection = turn;
       this.source = songProgram(this.header!, useBandStore.getState().cast, useKnobStore.getState().knobs, []);
       this.settled = wishes();
@@ -677,7 +690,10 @@ export class SongSession {
       }
       absorb(true);
       if (!covered) throw Object.assign(new Error("The band lost its place."), { status: 0, code: "empty" });
-      if (turn > this.answeredDirection) this.answeredDirection = turn;
+      if (turn > this.answeredDirection) {
+        this.hear(turn);
+        this.answeredDirection = turn;
+      }
       rewrite?.commit(covered);
       this.remember(program, fromBar, covered);
       this.tries = 0;

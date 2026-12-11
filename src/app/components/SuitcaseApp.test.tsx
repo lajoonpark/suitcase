@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 import { useBandStore } from "@/band/bandStore";
 import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
@@ -11,7 +11,7 @@ import { openDialogs, openPopovers, tape } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
 const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null, rendered: null as Cast | null }));
-const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
+const replies = vi.hoisted(() => ({ next: [] as (string | Error | Promise<string>)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
   AudioEngine: class {
@@ -47,7 +47,7 @@ vi.mock("@/song/stream", async (original) => ({
   ...(await original<typeof import("@/song/stream")>()),
   composeStream: async function* (req: { mode: string; direction?: string }) {
     replies.asked.push(req);
-    const reply = replies.next.shift()!;
+    const reply = await replies.next.shift()!;
     if (typeof reply !== "string") throw reply;
     yield reply;
   },
@@ -384,6 +384,34 @@ describe("SuitcaseApp", () => {
     type("stormy old record");
     await press("Tell the band");
     expect(screen.getByRole("status")).toHaveTextContent("Heard: “stormy old record”. Try the new controls.");
+  });
+
+  it("shows the band thinking a direction over, then shakes the studio when its knob lands", async () => {
+    const shakes: (EffectTiming | number | undefined)[] = [];
+    HTMLElement.prototype.animate = function (_frames: unknown, timing?: number | KeyframeAnimationOptions) {
+      shakes.push(timing);
+      return {} as Animation;
+    } as HTMLElement["animate"];
+    onTestFinished(() => void delete (HTMLElement.prototype as Partial<HTMLElement>).animate);
+    const glass = screen.getByRole("main");
+    await playSong();
+    expect(glass).not.toHaveAttribute("data-thinking");
+
+    let answer!: (text: string) => void;
+    replies.next.push(new Promise((r) => (answer = r)));
+    type("make it rain");
+    await press("Tell the band");
+    expect(screen.getByRole("status")).toHaveTextContent("The band is working on “make it rain”…");
+    expect(glass).toHaveAttribute("data-thinking");
+    expect(shakes).toEqual([]);
+
+    await act(async () => answer(bars(2).replace("[],", '[Knob("rain", "rain:+", 60)],')));
+    expect(glass).not.toHaveAttribute("data-thinking");
+    expect(screen.getByRole("status")).toHaveTextContent("Heard: “make it rain”. Try the new knob.");
+    expect(screen.getByRole("slider", { name: "rain" }).closest(".control")).toHaveAttribute("data-new");
+    // The header, the glass and the desk shake as the knob hits; the sheets don't
+    expect(shakes).toHaveLength(3);
+    expect(shakes[0]).toMatchObject({ delay: 310 });
   });
 
   describe("opened from a link", () => {
