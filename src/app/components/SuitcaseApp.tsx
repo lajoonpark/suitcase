@@ -132,7 +132,7 @@ export function SuitcaseApp() {
 
   const midiFile = () => {
     if (!session.header) return null;
-    return { bytes: exportMidi(timeline.all(), session.header, deskMix()), name: midiFileName(session.header.title) };
+    return { bytes: exportMidi(timeline.all(), session.header, deskMix(), cast), name: midiFileName(session.header.title) };
   };
 
   const ended = endedSong !== null && endedSong === session.header;
