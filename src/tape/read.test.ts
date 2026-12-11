@@ -3,6 +3,7 @@ import { DEFAULT_CAST } from "@/band/sounds";
 import { sadExample } from "@/lang/fixtures/sad";
 import { parseProgram } from "@/lang/parse";
 import { expandAll } from "@/music/expand";
+import { barOf } from "@/music/pitch";
 import { tape } from "@/test/helpers";
 import { readTape } from "./read";
 
@@ -38,6 +39,14 @@ describe("readTape", () => {
     expect(open.header.bpm).toBeLessThanOrEqual(300);
     expect(open.header.bars).toBe(2); // nothing is written after it
     expect(open.events).toHaveLength(1);
+  });
+
+  it("keeps no more chords in a bar than there are steps to strum on: writing down thousands at once would freeze the page", () => {
+    const chords = (bar: number, count: number) => Array.from({ length: count }, (_, i) => `Chord("C5", ${bar}, ${1 + i / 400}, 1, false)`);
+    const open = read(`root = Song("X", 120, "C", "major", 2, [], [\n${[...chords(1, 400), ...chords(2, 16)].join(",\n")}\n])\n`)!;
+    const starts = (bar: number) => new Set(open.events.filter((e) => barOf(e.startBeat) === bar).map((e) => e.startBeat)).size;
+    expect([starts(1), starts(2)]).toEqual([16, 16]);
+    expect(open.written.get(1)).toHaveLength(16);
   });
 
   it("drops notes past the declared bars, and refuses a tape with nothing inside them", () => {

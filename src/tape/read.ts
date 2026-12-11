@@ -1,5 +1,6 @@
 import { castFrom, type Cast } from "@/band/sounds";
 import { formatBars } from "@/lang/format";
+import type { ChordProps } from "@/lang/library";
 import { parseProgram } from "@/lang/parse";
 import { expandAll } from "@/music/expand";
 import { barOf } from "@/music/pitch";
@@ -9,6 +10,8 @@ import { tapeTitle, type SharedTape } from "./tape";
 /** Over an hour at any tempo. What a tape claims past this is not played. */
 const MAX_BARS = 2000;
 const MAX_KNOBS = 8;
+/** One for every 16th note. Writing a song down compares its chords with each other, so thousands in one bar would freeze the page. */
+const MAX_CHORDS_PER_BAR = 16;
 const MAX_LABEL_CHARS = 80;
 const MAX_NAME_CHARS = 16;
 
@@ -21,10 +24,20 @@ export interface OpenTape {
   written: Map<number, string[]>;
 }
 
+function withinReason(chords: ChordProps[]): ChordProps[] {
+  const inBar = new Map<number, number>();
+  return chords.filter(({ bar }) => {
+    const nth = (inBar.get(bar) ?? 0) + 1;
+    inBar.set(bar, nth);
+    return nth <= MAX_CHORDS_PER_BAR;
+  });
+}
+
 /** A tape back into a song, read the way the AI's answers are. Null when there is nothing to play. Tapes can come from strangers, so sizes are kept within reason. */
 export function readTape(tape: SharedTape): OpenTape | null {
   const program = parseProgram(tape.program, true);
   if (!program.header) return null;
+  program.chords = withinReason(program.chords);
   const maxBar = Math.min(Math.max(0, Math.floor(program.header.bars)), MAX_BARS);
   const events = expandAll(program).filter((e) => barOf(e.startBeat) <= maxBar);
   if (!events.length) return null;

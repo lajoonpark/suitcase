@@ -41,6 +41,13 @@ function drumLines(events: NoteEvent[]): [bar: number, line: string][] {
 
 const place = (e: Pick<NoteEvent, "midi" | "startBeat">) => `${e.midi}@${e.startBeat.toFixed(3)}`;
 
+const lowestKeys = new Map<string, number>();
+/** The key a chord starts on, strummed or not. Looking for it first spares trying most chords that can't fit. */
+function lowestKey(symbol: string): number {
+  if (!lowestKeys.has(symbol)) lowestKeys.set(symbol, expandChord({ symbol, bar: 1, beat: 1, length: 1 })[0].midi);
+  return lowestKeys.get(symbol)!;
+}
+
 /**
  * The chords these guitar notes came from. Any of its notes can be a chord's
  * root, so every note is tried as the root of every quality, from every moment
@@ -56,7 +63,7 @@ function chordsIn(group: NoteEvent[]): ChordProps[] {
     ),
   );
   const fits = symbols.flatMap((symbol) =>
-    starts.flatMap((startBeat) =>
+    starts.filter((startBeat) => there.has(place({ midi: lowestKey(symbol), startBeat }))).flatMap((startBeat) =>
       [true, false].flatMap((strum) => {
         const chord: ChordProps = { symbol, bar: barOf(startBeat), beat: beatOf(startBeat), length: 1, strum };
         const notes = expandChord(chord).map(place);

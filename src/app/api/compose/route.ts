@@ -1,5 +1,7 @@
 import { buildMessages, composeRequestSchema } from "@/lang/prompt";
+import { readBody } from "@/server/body";
 import { DEFAULT_MODEL, streamCompletion, UpstreamError, type Usage } from "@/server/openrouter";
+import { fromElsewhere } from "@/server/origin";
 import {
   addSpend,
   checkAndConsume,
@@ -11,6 +13,9 @@ import {
 } from "@/server/quota";
 
 export const maxDuration = 60;
+
+/** The longest request that fits the schema is well under this, in any alphabet. */
+const MAX_BODY_BYTES = 100_000;
 
 function json(status: number, body: Record<string, unknown>, setCookie?: string): Response {
   const headers = new Headers({ "cache-control": "no-store" });
@@ -64,10 +69,13 @@ function printed(stream: ReadableStream<string>, mode: string): ReadableStream<s
 }
 
 export async function POST(req: Request): Promise<Response> {
+  if (fromElsewhere(req)) return json(403, { code: "bad_request", message: "The band only plays in the studio." });
   const { setCookie } = visitorKeys(req);
   let body: unknown;
   try {
-    body = await req.json();
+    const text = await readBody(req, MAX_BODY_BYTES);
+    if (text === null) return json(413, { code: "bad_request", message: "Invalid compose request." }, setCookie);
+    body = JSON.parse(text);
   } catch {
     return json(400, { code: "bad_request", message: "Body must be JSON." }, setCookie);
   }

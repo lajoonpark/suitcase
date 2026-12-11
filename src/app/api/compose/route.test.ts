@@ -17,10 +17,10 @@ import { UpstreamError } from "@/server/openrouter";
 import { addSpend, todayKey, TYPICAL_COST_USD } from "@/server/quota";
 import { POST } from "./route";
 
-function request(body: unknown, ip = "9.9.9.9"): Request {
+function request(body: unknown, headers: Record<string, string> = {}): Request {
   return new Request("http://localhost/api/compose", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": ip },
+    headers: { "content-type": "application/json", "x-forwarded-for": "9.9.9.9", ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -137,6 +137,21 @@ describe("POST /api/compose", () => {
     const res = await POST(request({ mode: "new", prompt: "x".repeat(500) }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "bad_request" });
+  });
+
+  it("refuses a body larger than any request, before it is parsed", async () => {
+    const parse = vi.spyOn(JSON, "parse");
+    const res = await POST(request({ mode: "new", prompt: "sad", padding: "x".repeat(200_000) }));
+    expect(res.status).toBe(413);
+    expect(parse).not.toHaveBeenCalled();
+    expect(streamCompletion).not.toHaveBeenCalled();
+  });
+
+  it("doesn't play for other websites, and takes nothing off the visitor's day for it", async () => {
+    const res = await POST(request({ mode: "new", prompt: "sad" }, { "sec-fetch-site": "cross-site", origin: "https://evil.example" }));
+    expect(res.status).toBe(403);
+    expect(streamCompletion).not.toHaveBeenCalled();
+    expect(fake.store.size).toBe(0);
   });
 
   it("stays closed in production without Redis", async () => {

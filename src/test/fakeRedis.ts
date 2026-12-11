@@ -16,6 +16,11 @@ export class FakeRedis {
     this.store.set(key, v);
     return v;
   }
+  async decr(key: string): Promise<number> {
+    const v = Number(this.store.get(key) ?? 0) - 1;
+    this.store.set(key, v);
+    return v;
+  }
   async incrbyfloat(key: string, by: number): Promise<number> {
     const v = Number(this.store.get(key) ?? 0) + by;
     this.store.set(key, v);
