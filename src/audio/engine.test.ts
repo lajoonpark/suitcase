@@ -84,6 +84,27 @@ describe("AudioEngine.nowBeat", () => {
   });
 });
 
+describe("AudioEngine stopped early", () => {
+  it("rests past the last note when told to, so none are left on the glass, and still replays from the top", async () => {
+    tone.clock.time = 10;
+    const engine = new AudioEngine();
+    await engine.preload();
+    const timeline = new Timeline();
+    timeline.add([ev("piano", 69, 0), ev("piano", 69, 11)]); // the last one is past the header's two bars
+    engine.play(timeline, header);
+    await engine.preload();
+    tone.clock.time = 13;
+    engine.stop("end");
+    expect(engine.isPlaying()).toBe(false);
+    expect(engine.nowBeat()).toBeGreaterThan(12);
+    engine.play(timeline, header);
+    await engine.preload();
+    expect(engine.nowBeat()).toBe(-4);
+    engine.stop();
+    expect(engine.nowBeat()).toBe(-4);
+  });
+});
+
 describe("AudioEngine tempo", () => {
   it("never ramps from a tempo to itself: Tone divides by the change, and its clock drops ticks", async () => {
     const { rampTo } = tone.transport.bpm;
