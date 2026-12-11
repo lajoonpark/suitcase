@@ -1,5 +1,5 @@
 import { Midi } from "@tonejs/midi";
-import { keepAtDensity } from "@/levers/levers";
+import { performed } from "@/levers/levers";
 import type { Instrument, MixState, NoteEvent, SongHeader } from "@/music/types";
 
 const TRACKS: { instrument: Instrument; name: string; channel: number }[] = [
@@ -10,8 +10,9 @@ const TRACKS: { instrument: Instrument; name: string; channel: number }[] = [
 ];
 
 /**
- * One .mid file with a track per instrument, matching what you hear: tempo and
- * loudness follow the knobs; reverb and brightness have no MIDI equivalent.
+ * One .mid file with a track per instrument, matching what you hear: tempo,
+ * loudness, density and swing are as the desk has them; reverb and brightness
+ * have no MIDI equivalent.
  */
 export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixState): Uint8Array {
   const midi = new Midi();
@@ -23,18 +24,23 @@ export function exportMidi(events: NoteEvent[], header: SongHeader, mix: MixStat
   midi.header.meta.push({ ticks: 0, type: "text", text: `Key: ${header.key} ${header.scale}` });
 
   const gain = 10 ** (mix.gainDb / 20);
-  const playable = events.filter((e) => !e.filler && keepAtDensity(e, mix.density));
+  const playable = events.filter((e) => !e.filler).flatMap((e) => performed(e, mix) ?? []);
   for (const { instrument, name, channel } of TRACKS) {
     const notes = playable.filter((e) => e.instrument === instrument).sort((a, b) => a.startBeat - b.startBeat);
     if (!notes.length) continue;
     const track = midi.addTrack();
     track.name = name;
     track.channel = channel;
-    for (const e of notes) {
+    // A note-off ends every note of its pitch, so a note has to be over before the next one like it.
+    const nextStart = new Map<number, number>();
+    for (const e of notes.toReversed()) {
+      const ticks = Math.round(e.startBeat * ppq);
+      const room = (nextStart.get(e.midi) ?? Infinity) - ticks;
+      nextStart.set(e.midi, ticks);
       track.addNote({
         midi: e.midi,
-        ticks: Math.round(e.startBeat * ppq),
-        durationTicks: Math.max(1, Math.round(e.lengthBeats * ppq)),
+        ticks,
+        durationTicks: Math.max(1, Math.min(room, Math.round(e.lengthBeats * ppq))),
         // Velocity 0 means note-off in MIDI, so the quietest note is 1/127.
         velocity: Math.min(1, Math.max(1 / 127, e.velocity * gain)),
       });

@@ -2,7 +2,7 @@ import { Midi } from "@tonejs/midi";
 import { describe, expect, it } from "vitest";
 import { sadExample } from "@/lang/fixtures/sad";
 import { parseProgram } from "@/lang/parse";
-import { applyLevers, NEUTRAL_MIX } from "@/levers/levers";
+import { applyLevers, NEUTRAL_MIX, swingOffset } from "@/levers/levers";
 import { expandAll } from "@/music/expand";
 import { ev, k } from "@/test/helpers";
 import { exportMidi, midiFileName } from "./export";
@@ -42,6 +42,22 @@ describe("exportMidi", () => {
     const out = new Midi(exportMidi([ev("piano", 60, 0), filler, offHat], header, { ...NEUTRAL_MIX, density: 0 }));
     expect(out.tracks).toHaveLength(1);
     expect(out.tracks[0].notes.map((n) => n.midi)).toEqual([60]);
+  });
+
+  it("swings off-beat notes the way the band does, and leaves the beat alone", () => {
+    const out = new Midi(exportMidi([ev("piano", 60, 0.5, 0.25), ev("piano", 62, 1)], header, { ...NEUTRAL_MIX, swing: 0.5 }));
+    const { ppq } = out.header;
+    expect(out.tracks[0].notes.map((n) => n.ticks)).toEqual([Math.round((0.5 + swingOffset(0.5, 0.5)) * ppq), ppq]);
+    expect(out.tracks[0].notes[0].ticks).toBeGreaterThan(0.5 * ppq);
+  });
+
+  it("ends a swung note before the same pitch plays again, or its note-off would cut that one short", () => {
+    const eighths = [0, 0.5, 1, 1.5].map((beat) => ev("bass", 40, beat, 0.5));
+    const out = new Midi(exportMidi(eighths, header, { ...NEUTRAL_MIX, swing: 0.5 }));
+    const notes = out.tracks[0].notes;
+    expect(notes).toHaveLength(4);
+    for (let i = 1; i < notes.length; i++) expect(notes[i - 1].ticks + notes[i - 1].durationTicks).toBeLessThanOrEqual(notes[i].ticks);
+    expect(notes.at(-1)!.durationTicks).toBe(0.5 * out.header.ppq);
   });
 
   it("scales velocity by loudness", () => {

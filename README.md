@@ -58,7 +58,7 @@ Free tier: 3 songs and 120 sections (the 2 to 4 bars written at a time) per visi
 
 ## Export to Suno
 
-"Export for Suno" downloads one `.mid` file with a track per instrument (drums on channel 10). Tempo and loudness follow the knobs. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
+"Export for Suno" downloads one `.mid` file with a track per instrument (drums on channel 10). Tempo, loudness, density and swing are as you left them on the desk. In Suno, open Create → + → MIDI and drop the file in (Suno Pro or Premier).
 
 ## Credits
 
