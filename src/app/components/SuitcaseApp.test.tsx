@@ -124,6 +124,16 @@ describe("SuitcaseApp", () => {
     expect(screen.getByRole("button", { name: "Play again" })).toBeInTheDocument();
   });
 
+  it("says a finished song is playing again, not that it is being brought home", async () => {
+    await playSong();
+    await songEnds();
+    await press("Play again");
+    expect(engine.playing).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent(/^Playing it again$/);
+    await act(async () => engine.ended?.());
+    expect(screen.getByRole("status")).toHaveTextContent("That's the song.");
+  });
+
   it("passes what you type mid-song on to the band instead of starting over", async () => {
     await playSong();
     expect(screen.getByRole("textbox")).toHaveValue("");

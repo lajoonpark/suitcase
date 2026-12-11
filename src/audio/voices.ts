@@ -150,12 +150,12 @@ export function createVoice(tone: ToneModule, context: BaseContext, sound: Sound
         envelope: { attack: 0.02, decay: 0.22, sustain: 0, release: 0.08 },
         volume: 5,
       }).connect(output);
-      const air = new tone.Filter({ context, type: "highpass", frequency: 7000 }).connect(output);
+      const air = new tone.Filter({ context, type: "highpass", frequency: 5000 }).connect(output);
       const hat = new tone.NoiseSynth({
         context,
         noise: { type: "white" },
-        envelope: { attack: 0.004, decay: 0.07, sustain: 0, release: 0.03 },
-        volume: -9,
+        envelope: { attack: 0.004, decay: 0.09, sustain: 0, release: 0.03 },
+        volume: -4,
       }).connect(air);
       return drums(
         (when, v) => void kick.triggerAttackRelease("F#1", 0.2, when, v),

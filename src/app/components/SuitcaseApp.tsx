@@ -27,7 +27,7 @@ import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
 
-function statusText(session: SongSession, ended: boolean): string {
+function statusText(session: SongSession, ended: boolean, replaying: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
   if (session.state === "error") return session.error?.message ?? "Something went wrong.";
   if (session.notice) {
@@ -38,7 +38,7 @@ function statusText(session: SongSession, ended: boolean): string {
   }
   if (session.state !== "playing") return "";
   if (ended) return session.live ? "The band is picking it up again…" : "That's the song. Play it again, or keep going.";
-  if (session.ending) return "Bringing it home…";
+  if (session.ending) return replaying ? "Playing it again" : "Bringing it home…";
   return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
 }
 
@@ -46,6 +46,8 @@ export function SuitcaseApp() {
   const [prompt, setPrompt] = useState("");
   /** The song that has played to its end. A new or longer song has a new header, so it clears itself. */
   const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
+  /** The song that was put on again. Clears itself the same way. */
+  const [replayedSong, setReplayedSong] = useState<SongHeader | null>(null);
   const [dismissed, setDismissed] = useState<SessionError | null>(null);
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const { timeline, engine, session } = useMemo(() => {
@@ -103,6 +105,7 @@ export function SuitcaseApp() {
   const playAgain = () => {
     if (!session.header) return;
     setEndedSong(null);
+    setReplayedSong(session.header);
     void engine.start();
     engine.play(timeline, session.header);
   };
@@ -140,7 +143,7 @@ export function SuitcaseApp() {
   const hasTake = session.state === "playing";
   const onAir = hasTake && session.live && !session.ending && !ended;
   const rolling = !!session.header && !ended && (session.state === "playing" || session.state === "streaming");
-  const status = statusText(session, ended);
+  const status = statusText(session, ended, replayedSong !== null && replayedSong === session.header);
 
   return (
     <div className={styles.app}>
