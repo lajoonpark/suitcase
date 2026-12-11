@@ -1,5 +1,6 @@
 import { isBlack } from "@/view/geometry";
-import { Ink, INK, PAPER, rect, Rough } from "./ink";
+import { Baked } from "./Baked";
+import { Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
 
 const VIEW = "0 0 480 410";
@@ -45,7 +46,7 @@ export function Piano() {
   return (
     <>
       <Layer view={VIEW}>
-        <Rough id="rough-piano">
+        <Baked id="rough-piano">
           <Ink d={rect(30, 70, 420, 152, 6)} fill="#c98a34" w={5} off={[4, 3]} />
           <Ink d={rect(18, 54, 444, 20, 5)} fill="#e0a23a" w={5} off={[3, 2]} />
           <path d={rect(54, 92, 108, 78, 6)} fill="none" stroke="#8a5a1e" strokeWidth={4} />
@@ -74,7 +75,7 @@ export function Piano() {
           {/* a mug */}
           <Ink d={rect(78, 30, 26, 24, 4)} fill="#4f8d84" w={4} off={[2, 1]} />
           <path d="M104 36Q116 38 104 48" fill="none" stroke={INK} strokeWidth={4} />
-        </Rough>
+        </Baked>
       </Layer>
       <Layer view={VIEW} part="piano-keys">
         {KEYS.filter((k) => !k.black).map((k) => (

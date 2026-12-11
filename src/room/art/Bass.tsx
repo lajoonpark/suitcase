@@ -1,4 +1,5 @@
-import { ellipse, Ink, INK, PAPER, rect, Rough } from "./ink";
+import { Baked } from "./Baked";
+import { ellipse, Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
 
 const VIEW = "0 0 330 500";
@@ -11,7 +12,7 @@ export function Bass() {
   return (
     <>
       <Layer view={VIEW}>
-        <Rough id="rough-amp">
+        <Baked id="rough-amp">
           <Ink d={rect(14, 306, 150, 168, 10)} fill="#8a5a33" w={5} off={[4, 3]} />
           <Ink d={rect(26, 346, 126, 116, 4)} fill="#3a2a20" w={4} off={[0, 0]} />
           {Array.from({ length: 9 }, (_, i) => (
@@ -24,10 +25,10 @@ export function Bass() {
           <Ink d={ellipse(138, 327, 6)} fill="#f2694c" w={3} off={[0, 0]} />
           <path d="M62 306V292H116V306" fill="none" stroke={INK} strokeWidth={6} />
           <path d="M190 490L212 400M254 490L238 400" stroke={INK} strokeWidth={8} strokeLinecap="round" />
-        </Rough>
+        </Baked>
       </Layer>
       <Layer view={VIEW} part="bass-body">
-        <Rough id="rough-bass-body">
+        <Baked id="rough-bass-body">
           <Ink d="M206 50C204 34 204 20 212 10C224 2 240 8 242 22L236 50Z" fill="#4a2d1c" />
           {[18, 28, 38, 47].map((y, i) => (
             <Ink key={y} d={ellipse(199 - i, y, 6.5, 5)} fill="#e0a23a" w={2.5} off={[0, 0]} />
@@ -43,7 +44,7 @@ export function Bass() {
           <Ink d={rect(202, 412, 38, 14, 3)} fill="#d8c49a" w={3} off={[0, 0]} />
           <Ink d={ellipse(262, 416, 8)} fill="#e0a23a" w={3} off={[0, 0]} />
           <Ink d={ellipse(254, 438, 8)} fill="#e0a23a" w={3} off={[0, 0]} />
-        </Rough>
+        </Baked>
       </Layer>
       <Layer view={VIEW} part="bass-strings">
         {BASS_STRINGS.xs.map((x) => (

@@ -32,7 +32,7 @@ export const ellipse = (cx: number, cy: number, rx: number, ry = rx) =>
 
 /**
  * Wobbles everything inside it so lines look hand-cut. Only for art that never
- * changes: the browser draws it once and keeps it.
+ * changes, and for the instruments use Baked, which keeps the result.
  */
 export function Rough({ id, scale = 9, children }: { id: string; scale?: number; children: ReactNode }) {
   return (

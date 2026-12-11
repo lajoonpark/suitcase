@@ -20,7 +20,7 @@ Each model writes a song for three fixed prompts ("a sad, lonely melody that wil
 
 ## Results
 
-Not run yet: no OpenRouter key was available when the script was written. Until a model is chosen, the app falls back to `DEFAULT_MODEL` in `src/server/openrouter.ts`.
+The side-by-side comparison has not been run. The model was picked by hand: `SUITCASE_MODEL`, or `DEFAULT_MODEL` in `src/server/openrouter.ts` when that is empty.
 
 ## Writing while it plays
 

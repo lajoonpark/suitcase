@@ -1,4 +1,5 @@
-import { ellipse, Ink, INK, PAPER, rect, Rough } from "./ink";
+import { Baked } from "./Baked";
+import { ellipse, Ink, INK, PAPER, rect } from "./ink";
 import { Layer } from "./Layer";
 
 const VIEW = "0 0 220 470";
@@ -12,13 +13,13 @@ export function Guitar() {
   return (
     <>
       <Layer view={VIEW}>
-        <Rough id="rough-guitar">
+        <Baked id="rough-guitar">
           <path d="M66 462L92 330M154 462L128 330" stroke={INK} strokeWidth={8} strokeLinecap="round" />
           <path d="M44 440H176" stroke={INK} strokeWidth={8} strokeLinecap="round" />
-        </Rough>
+        </Baked>
       </Layer>
       <Layer view={VIEW} part="guitar-body">
-        <Rough id="rough-guitar-body">
+        <Baked id="rough-guitar-body">
           <Ink d="M96 8H125L128 54H93Z" fill="#6b4226" />
           {[18, 31, 44].map((y) => (
             <g key={y}>
@@ -36,7 +37,7 @@ export function Guitar() {
           <Ink d={ellipse(110, 296, 23)} fill={INK} w={4} off={[0, 0]} />
           <path d={ellipse(110, 296, 29)} fill="none" stroke={PAPER} strokeWidth={3} strokeDasharray="5 4" />
           <Ink d={rect(82, 380, 56, 13, 4)} fill="#4a2d1c" />
-        </Rough>
+        </Baked>
       </Layer>
       <Layer view={VIEW} part="guitar-strings">
         {GUITAR_STRINGS.xs.map((x) => (
