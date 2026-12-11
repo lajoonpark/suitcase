@@ -264,7 +264,8 @@ export class SongSession {
           cast = program.players.length;
           useBandStore.getState().setCast(castFrom(program.players));
         }
-        const openingKnobs = program.knobs.slice(0, MAX_CONTROLS);
+        // The song opens at the tempo the model wrote: where its controls start must not speed it up or slow it down.
+        const openingKnobs = program.knobs.slice(0, MAX_CONTROLS).map((k) => ({ ...k, tempoRest: k.value }));
         if (openingKnobs.length !== useKnobStore.getState().knobs.length) useKnobStore.getState().setKnobs(openingKnobs);
         knobsFinal = partsStarted || done;
         if (knobsFinal) this.settled = wishes();
@@ -398,13 +399,14 @@ export class SongSession {
     const { cast, out, notes, volumes } = useBandStore.getState();
     const knobs = useKnobStore.getState().knobs;
     const added = knobs.filter((k) => k.added).map((k) => k.label);
+    const tempoRests = knobs.some((k) => k.tempoRest !== undefined) && knobs.map((k) => k.tempoRest ?? null);
     const program = songProgram(header, cast, knobs, events);
     return {
       v: 1,
       prompt,
       ...(direction && { direction }),
       program,
-      desk: { trims: useTrimStore.getState().trims, out, notes, volumes, ...(added.length && { added }) },
+      desk: { trims: useTrimStore.getState().trims, out, notes, volumes, ...(added.length && { added }), ...(tempoRests && { tempoRests }) },
     };
   }
 

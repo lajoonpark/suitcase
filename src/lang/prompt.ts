@@ -145,7 +145,8 @@ const RULES = [
   'Chord symbols use these qualities only: "", m, 7, maj7, m7, dim, aug, sus2, sus4, add9, 5, 6, m6, 9, m9 (e.g. "Am7", "Fmaj7").',
   'DrumPattern steps are 16 characters: "x" hit, "X" accent, "." rest. Leave drums out entirely if the mood wants silence.',
   "Beats run from 1 to 4.75 within a bar; lengths are in beats. Never write two notes of the same instrument and pitch at the same time.",
-  "Velocity is 0..1. Match tempo, density and dynamics to the feeling.",
+  "If the listener names a tempo (\"120bpm\"), write exactly that number as bpm. Otherwise match it to the feeling. A song opens at the bpm you write, wherever its controls start, so never adjust it for them.",
+  "Velocity is 0..1. Match density and dynamics to the feeling.",
 ];
 
 /**
@@ -204,7 +205,7 @@ function userMessage(req: ComposeRequest): string {
       : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
   const closing =
     req.fresh && req.direction
-      ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. Only their latest words count here, not the earlier ones. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.\n\n${STYLE_SWITCH}`
+      ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. Only their latest words count here, not the earlier ones. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. Pull tempo only if their words ask for another speed: it changes the song at once. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.\n\n${STYLE_SWITCH}`
       : `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`;
   return [
     `The listener's prompt: "${req.prompt}"`,

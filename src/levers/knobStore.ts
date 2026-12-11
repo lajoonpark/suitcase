@@ -43,7 +43,8 @@ export const useKnobStore = create<KnobState>((set) => ({
         const index = next.findIndex((k) => sameLabel(k.label, label));
         if (index >= 0) {
           const existing = next[index];
-          next[index] = { ...existing, kind: item.kind, levers: item.levers, value: clampFor(item, item.value) };
+          const tempoRest = existing.kind === item.kind ? existing.tempoRest : undefined;
+          next[index] = { ...existing, kind: item.kind, levers: item.levers, value: clampFor(item, item.value), tempoRest };
           continue;
         }
         if (next.length >= MAX_CONTROLS) {

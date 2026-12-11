@@ -40,9 +40,15 @@ export function readTape(tape: SharedTape): OpenTape | null {
       bars,
     },
     cast: castFrom(program.players),
-    knobs: program.knobs.slice(0, MAX_KNOBS).map((k) => {
+    knobs: program.knobs.slice(0, MAX_KNOBS).map((k, i) => {
       const label = k.label.slice(0, MAX_LABEL_CHARS);
-      return added.has(label.trim().toLowerCase()) ? { ...k, label, added: true } : { ...k, label };
+      const tempoRest = tape.desk.tempoRests?.[i];
+      return {
+        ...k,
+        label,
+        ...(added.has(label.trim().toLowerCase()) && { added: true }),
+        ...(typeof tempoRest === "number" && { tempoRest }),
+      };
     }),
     events,
     written: formatBars(program, 1, bars),

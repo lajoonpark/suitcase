@@ -45,6 +45,8 @@ export interface KnobSpec {
   levers: LeverPull[];
   /** Added mid-song in response to something the listener said. */
   added?: boolean;
+  /** The value at which this control leaves the song at its written tempo, when that isn't the usual middle (knob) or off (toggle). */
+  tempoRest?: number;
 }
 
 /** How loud the listener wants each player: 0 is silent, 1 the usual. */
