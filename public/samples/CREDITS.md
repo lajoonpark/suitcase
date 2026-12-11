@@ -10,4 +10,9 @@ A subset of the notes is included; Tone.js pitch-shifts between them.
 The violin, electric guitar, harp and upright bass were changed for this app: shortened to 4 or 5
 seconds with a fade-out, and re-encoded as mono 96 kbps (see `scripts/fetch-samples.sh`).
 
-Music box, synth bass and all drums are synthesized in the browser with Tone.js (no samples).
+Drum kit (`drum-kit/`) and brushes (`brushes/`) are from
+[Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) by Karoryfer Samples,
+released to the public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)). The close
+and overhead microphones were mixed together, and each hit was shortened and brought to one peak.
+
+Music box, synth bass and the drum machine are synthesized in the browser with Tone.js (no samples).

@@ -50,6 +50,10 @@ The music starts 2 to 4 s after the prompt. The slow one thought for 11 s before
 
 OpenRouter allows a free model 20 requests a minute and 50 a day, or 1,000 a day once 10 credits have been bought, for everyone who uses the same key together.
 
+## Keeping a song a song
+
+The fix below went too far: with no tune ever coming back, listeners heard the songs as random. Since then the plan (`src/lang/form.ts`) is verse, chorus, verse, chorus, bridge, chorus, eight bars each. A part plays its four-bar chord loop twice, and one that comes back goes like its first time. The memory (`src/lang/memory.ts`) shows the model those bars in full. `bench-live.ts` should now print **high** shares of repeats from bar 5 on, so the numbers below are history, not a goal.
+
 ## Keeping a long song from looping
 
 `bench-live.ts` also prints how often two bars in a row have the same chords, or the same tune, as two of the eight bars before them. Before: songs logged from the app, when the model was shown its last 8 bars in full. After: two songs from the script, with the plan and the short memory (`src/lang/form.ts`, `src/lang/memory.ts`).

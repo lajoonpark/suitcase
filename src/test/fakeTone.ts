@@ -59,6 +59,7 @@ export function fakeTone() {
         nodes.push(this);
       }
       chain = () => this;
+      fan = () => this;
       connect = (next: FakeNode) => {
         this.into = next;
         return this;
@@ -108,7 +109,7 @@ export function fakeTone() {
     constructor(public buffer: unknown) {}
   }
 
-  const kinds = ["ToneBufferSource", "Volume", "Limiter", "Reverb", "Filter", "Gain", "WaveShaper", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
+  const kinds = ["ToneBufferSource", "Volume", "Limiter", "Reverb", "Filter", "Gain", "Panner", "WaveShaper", "Sampler", "MembraneSynth", "NoiseSynth", "MetalSynth", "PolySynth", "FMSynth", "MonoSynth", "Synth"];
   return {
     nodes,
     loads,

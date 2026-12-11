@@ -1,8 +1,8 @@
 import type { BaseContext, ToneAudioNode } from "tone";
-import type { Sound } from "@/band/sounds";
+import { chairOf, type Sound } from "@/band/sounds";
 import { DRUM_MIDI } from "@/music/expand";
 import { INSTRUMENTS, type Instrument, type MixState } from "@/music/types";
-import { RECORDED, type SampleSet, type ToneModule } from "./samples";
+import { DRUM_TAKES, RECORDED, type SampleSet, type ToneModule } from "./samples";
 
 /** One instrument, ready to play. */
 export interface Voice {
@@ -21,16 +21,28 @@ interface Channels extends Stretch {
   inputs: Record<Instrument, ToneAudioNode>;
 }
 
+/**
+ * Two ways into the master. The melody and the chords stand in the room; bass and
+ * drums stand close, with only a touch of the room on them, or the low end blurs.
+ */
+export interface Places {
+  room: ToneAudioNode;
+  close: ToneAudioNode;
+}
+
+/** Which of the two a player stands in. */
+export const placeOf = (chair: Instrument): keyof Places => (chair === "bass" || chair === "drums" ? "close" : "room");
+
 /** Space, loudness, and a limiter before the speakers. */
 interface Master extends Stretch {
-  input: ToneAudioNode;
+  inputs: Places;
   /** The volume node, after brightness and reverb: ambient layers plug in here. */
   bus: ToneAudioNode;
   ready: Promise<void>;
 }
 
 /** What the instruments play into: the channels, then the master. */
-export type Rack = Channels & Omit<Master, "input">;
+export type Rack = Channels & Omit<Master, "inputs">;
 
 // Every node is given its context. Left out, Tone takes whichever is global at
 // that moment, and a song being saved as audio has a context of its own.
@@ -39,6 +51,19 @@ export type Rack = Channels & Omit<Master, "input">;
 const drumFilterHz = (filterHz: number) => Math.min(20000, filterHz * 4);
 /** Half the volume sounds about half as loud. A player who sits out plays on, unheard, so they can come back mid-note. */
 const gainOf = (mix: MixState, chair: Instrument) => (mix.out.includes(chair) ? 0 : mix.volumes[chair] ** 2);
+
+/** Where each player stands, -1 (left) to 1 (right). The low end stays in the middle. */
+const STANDS: Record<Instrument, number> = { piano: 0.2, guitar: -0.35, bass: 0, drums: 0 };
+
+/** How much of the room bass and drums get, next to the others. */
+const CLOSE_SEND = 0.45;
+/** The room takes nothing below this: a kick or a low note that rings on is mud. */
+const ROOM_CUT_HZ = 250;
+/** Dry and wet at equal power, so more room doesn't mean less sound. */
+const roomMix = (wet: number) => ({ dry: Math.cos((wet * Math.PI) / 2), send: Math.sin((wet * Math.PI) / 2) });
+
+/** The recordings are dark: melody and chords get this much more treble (dB), from here up. */
+const PRESENCE = { gain: 6, frequency: 2500 };
 
 /** Sound up to here passes as it is; above it, it is bent towards 1. */
 const BEND = 0.7;
@@ -52,15 +77,19 @@ export function soften(x: number): number {
 }
 
 /** Everything here only adds up, so an audio file can be made in short takes that are laid over each other. */
-export function createChannels(tone: ToneModule, context: BaseContext, mix: MixState, output: ToneAudioNode): Channels {
-  const filter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 }).connect(output);
-  const drumFilter = new tone.Filter({ context, type: "lowpass", frequency: drumFilterHz(mix.filterHz), rolloff: -12 }).connect(output);
-  const channel = (chair: Instrument, next: ToneAudioNode) => new tone.Gain({ context, gain: gainOf(mix, chair) }).connect(next);
-  const inputs = { piano: channel("piano", filter), guitar: channel("guitar", filter), bass: channel("bass", filter), drums: channel("drums", drumFilter) };
+export function createChannels(tone: ToneModule, context: BaseContext, mix: MixState, outputs: Places): Channels {
+  const filter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 }).connect(new tone.Filter({ context, type: "highshelf", ...PRESENCE }).connect(outputs.room));
+  const bassFilter = new tone.Filter({ context, type: "lowpass", frequency: mix.filterHz, rolloff: -12 }).connect(outputs.close);
+  const drumFilter = new tone.Filter({ context, type: "lowpass", frequency: drumFilterHz(mix.filterHz), rolloff: -12 }).connect(outputs.close);
+  // Two channels in, or Tone makes stereo recordings mono first.
+  const channel = (chair: Instrument, next: ToneAudioNode) =>
+    new tone.Gain({ context, gain: gainOf(mix, chair) }).connect(new tone.Panner({ context, pan: STANDS[chair], channelCount: 2 }).connect(next));
+  const inputs = { piano: channel("piano", filter), guitar: channel("guitar", filter), bass: channel("bass", bassFilter), drums: channel("drums", drumFilter) };
   return {
     inputs,
     setMix(m, rampSec) {
       filter.frequency.rampTo(m.filterHz, rampSec);
+      bassFilter.frequency.rampTo(m.filterHz, rampSec);
       drumFilter.frequency.rampTo(drumFilterHz(m.filterHz), rampSec);
       for (const chair of INSTRUMENTS) inputs[chair].gain.rampTo(gainOf(m, chair), rampSec);
     },
@@ -74,14 +103,27 @@ export function createMaster(tone: ToneModule, context: BaseContext, mix: MixSta
   // A wave shaper only takes in -1 to 1, so the sound goes in smaller and comes out right.
   const intoBend = new tone.Gain({ context, gain: 1 / HEADROOM });
   const bend = new tone.WaveShaper({ context, mapping: (x: number) => soften(x * HEADROOM), length: 8193 });
-  const reverb = new tone.Reverb({ context, decay: 3.2, preDelay: 0.02, wet: mix.reverbWet });
-  reverb.chain(volume, limiter, intoBend, bend, context.destination);
+  volume.chain(limiter, intoBend, bend, context.destination);
+
+  const reverb = new tone.Reverb({ context, decay: 2.6, preDelay: 0.025, wet: 1 }).connect(volume);
+  const intoReverb = new tone.Filter({ context, type: "highpass", frequency: ROOM_CUT_HZ, rolloff: -12 }).connect(reverb);
+  const { dry, send } = roomMix(mix.reverbWet);
+  const room = new tone.Gain({ context });
+  const roomDry = new tone.Gain({ context, gain: dry }).connect(volume);
+  const roomSend = new tone.Gain({ context, gain: send }).connect(intoReverb);
+  room.fan(roomDry, roomSend);
+  const close = new tone.Gain({ context });
+  const closeSend = new tone.Gain({ context, gain: send * CLOSE_SEND }).connect(intoReverb);
+  close.fan(volume, closeSend);
   return {
-    input: reverb,
+    inputs: { room, close },
     bus: volume,
     ready: reverb.ready,
     setMix(m, rampSec) {
-      reverb.wet.rampTo(m.reverbWet, rampSec);
+      const now = roomMix(m.reverbWet);
+      roomDry.gain.rampTo(now.dry, rampSec);
+      roomSend.gain.rampTo(now.send, rampSec);
+      closeSend.gain.rampTo(now.send * CLOSE_SEND, rampSec);
       volume.volume.rampTo(m.gainDb, rampSec);
     },
   };
@@ -89,7 +131,7 @@ export function createMaster(tone: ToneModule, context: BaseContext, mix: MixSta
 
 export function createRack(tone: ToneModule, context: BaseContext, mix: MixState): Rack {
   const master = createMaster(tone, context, mix);
-  const channels = createChannels(tone, context, mix, master.input);
+  const channels = createChannels(tone, context, mix, master.inputs);
   return {
     inputs: channels.inputs,
     bus: master.bus,
@@ -127,10 +169,32 @@ const drums = (kick: Hit, snare: Hit, hat: Hit): Voice => ({
   releaseAll() {}, // over before anyone could let go
 });
 
+/** From here on a drum is hit hard. */
+const HARD_HIT = 0.75;
+/** How loud the recordings of each drum are next to each other: they were all brought to one peak. */
+const DRUM_LEVELS = { kick: 1, snare: 1, hat: 0.65 };
+
+/** Recorded drums: every drum has soft and hard hits, dealt out in turn so that no two in a row are the same. */
+function recordedDrums(tone: ToneModule, context: BaseContext, samples: SampleSet, { release, volume }: { release: number; volume: number }, output: ToneAudioNode): Voice {
+  // A sampler finds its recordings by pitch, so each hit gets a key of its own.
+  const keys = new Map(Object.keys(samples).map((name, i) => [name, 36 + i]));
+  const urls = Object.fromEntries([...keys].map(([name, key]) => [key, samples[name]]));
+  const sampler = new tone.Sampler({ context, urls, release, volume }).connect(output);
+  const hitter = (drum: keyof typeof DRUM_LEVELS): Hit => {
+    let turn = 0;
+    return (when, velocity) => {
+      const take = (turn++ % DRUM_TAKES) + 1 + (velocity >= HARD_HIT ? DRUM_TAKES : 0);
+      sampler.triggerAttackRelease(hertz(keys.get(`${drum}${take}`)!), 1, when, velocity * DRUM_LEVELS[drum]);
+    };
+  };
+  return drums(hitter("kick"), hitter("snare"), hitter("hat"));
+}
+
 /** Build the instrument that makes this sound. Recorded sounds need their samples. */
 export function createVoice(tone: ToneModule, context: BaseContext, sound: Sound, samples: SampleSet | null, output: ToneAudioNode): Voice {
   const recorded = RECORDED[sound];
   if (recorded) {
+    if (chairOf(sound) === "drums") return recordedDrums(tone, context, samples!, recorded, output);
     const { release, volume } = recorded;
     const sampler = new tone.Sampler({ context, urls: samples!, release, volume }).connect(output);
     return {
@@ -174,35 +238,6 @@ export function createVoice(tone: ToneModule, context: BaseContext, sound: Sound
       };
     }
 
-    case "brushes": {
-      const kick = new tone.MembraneSynth({
-        context,
-        oscillator: { type: "triangle" },
-        pitchDecay: 0.03,
-        octaves: 4,
-        envelope: { attack: 0.002, decay: 0.2, sustain: 0, release: 0.1 },
-        volume: 1,
-      }).connect(output);
-      const snare = new tone.NoiseSynth({
-        context,
-        noise: { type: "pink" },
-        envelope: { attack: 0.02, decay: 0.22, sustain: 0, release: 0.08 },
-        volume: 5,
-      }).connect(output);
-      const air = new tone.Filter({ context, type: "highpass", frequency: 5000 }).connect(output);
-      const hat = new tone.NoiseSynth({
-        context,
-        noise: { type: "white" },
-        envelope: { attack: 0.004, decay: 0.09, sustain: 0, release: 0.03 },
-        volume: -4,
-      }).connect(air);
-      return drums(
-        (when, v) => void kick.triggerAttackRelease("F#1", 0.2, when, v),
-        (when, v) => void snare.triggerAttackRelease(0.2, when, v),
-        (when, v) => void hat.triggerAttackRelease(0.06, when, v),
-      );
-    }
-
     case "drum machine": {
       const kick = new tone.MembraneSynth({
         context,
@@ -243,36 +278,7 @@ export function createVoice(tone: ToneModule, context: BaseContext, sound: Sound
       );
     }
 
-    default: {
-      const kick = new tone.MembraneSynth({
-        context,
-        oscillator: { type: "triangle" },
-        pitchDecay: 0.04,
-        octaves: 6,
-        envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 },
-        volume: 0,
-      }).connect(output);
-      const snare = new tone.NoiseSynth({
-        context,
-        noise: { type: "white" },
-        envelope: { attack: 0.001, decay: 0.16, sustain: 0, release: 0.05 },
-        volume: -1,
-      }).connect(output);
-      const hat = new tone.MetalSynth({
-        context,
-        envelope: { attack: 0.001, decay: 0.05, release: 0.02 },
-        harmonicity: 5.1,
-        modulationIndex: 32,
-        resonance: 6000,
-        octaves: 1.5,
-        volume: -15,
-      }).connect(output);
-      hat.frequency.value = 250;
-      return drums(
-        (when, v) => void kick.triggerAttackRelease("A1", 0.3, when, v),
-        (when, v) => void snare.triggerAttackRelease(0.15, when, v),
-        (when, v) => void hat.triggerAttackRelease(250, 0.04, when, v),
-      );
-    }
+    default:
+      throw new Error(`No way to make the sound of ${sound}`);
   }
 }

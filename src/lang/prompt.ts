@@ -49,7 +49,7 @@ export const composeRequestSchema = requestShape.refine(
 
 export type ComposeRequest = z.infer<typeof composeRequestSchema>;
 
-const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes a feeling and you play an instrumental song for it: drums, guitar chords, bass and a piano melody. You improvise: each answer holds only the next few bars, and it is played live while you write the ones after it. Answer ONLY in OpenUI Lang, never in prose, and never inside code fences.
+const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes a feeling and you play an instrumental song for it: drums, guitar chords, bass and a piano melody. Each answer holds only the next few bars, and it is played live while you write the ones after it. It has to sound like a song somebody wrote, not like noodling: a short hook people can hum, over a chord loop that comes round again and again. Answer ONLY in OpenUI Lang, never in prose, and never inside code fences.
 
 Write root = Song(...) with every part inline in its arrays, one component per line, in this exact order:
 1. The Song header (title, bpm, key, scale, and how many bars this answer holds).
@@ -68,45 +68,54 @@ const OPENING_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
 ], [
   DrumPattern(1, 2, "x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x."),
   Chord("Am", 1, 1, 4, true),
-  Note("bass", "A2", 1, 1, 4, 0.8),
+  Note("bass", "A2", 1, 1, 3, 0.8),
+  Note("bass", "E2", 1, 4, 1, 0.7),
+  Note("piano", "E4", 1, 1, 1.5, 0.7),
+  Note("piano", "A4", 1, 2.5, 0.5, 0.65),
+  Note("piano", "C5", 1, 3, 2, 0.75),
   Chord("F", 2, 1, 4, true),
-  Note("bass", "F2", 2, 1, 4, 0.8),
-  Note("piano", "A4", 2, 1, 1.5, 0.7),
-  Note("piano", "G4", 2, 2.5, 0.5, 0.6),
-  Note("piano", "F4", 2, 3, 1, 0.65),
-  Note("piano", "E4", 2, 4, 1, 0.6)
+  Note("bass", "F2", 2, 1, 3, 0.8),
+  Note("bass", "C3", 2, 4, 1, 0.7),
+  Note("piano", "C5", 2, 1, 1.5, 0.7),
+  Note("piano", "B4", 2, 2.5, 0.5, 0.6),
+  Note("piano", "A4", 2, 3, 1.5, 0.65)
 ])`;
 
+/** The answer to the hook: its rhythm again, on the rest of the chord loop. */
 const NEXT_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [], [
-  DrumPattern(3, 2, "x.......x.....x.", "....x.......x...", "x.x.x.x.x.x.x.x."),
+  DrumPattern(3, 2, "x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x."),
   Chord("C", 3, 1, 4, true),
-  Note("bass", "C3", 3, 1, 2, 0.8),
-  Note("bass", "G2", 3, 3, 2, 0.75),
-  Note("piano", "E4", 3, 1, 2, 0.7),
-  Note("piano", "G4", 3, 3, 1, 0.65),
-  Note("piano", "C5", 3, 4, 1, 0.75),
+  Note("bass", "C3", 3, 1, 3, 0.8),
+  Note("bass", "G2", 3, 4, 1, 0.7),
+  Note("piano", "E4", 3, 1, 1.5, 0.7),
+  Note("piano", "G4", 3, 2.5, 0.5, 0.65),
+  Note("piano", "C5", 3, 3, 2, 0.75),
   Chord("G", 4, 1, 4, true),
-  Note("bass", "G2", 4, 1, 4, 0.8),
+  Note("bass", "G2", 4, 1, 3, 0.8),
+  Note("bass", "D3", 4, 4, 1, 0.7),
   Note("piano", "B4", 4, 1, 1.5, 0.7),
   Note("piano", "A4", 4, 2.5, 0.5, 0.6),
-  Note("piano", "G4", 4, 3, 2, 0.65)
+  Note("piano", "G4", 4, 3, 1.5, 0.65)
 ])`;
 
-/** Answering "make it rain" mid-song: one new control in the first array, then the next bars. */
+/** Answering "make it rain" mid-song: one new control in the first array, then the hook again (bars 1 and 2), played the way they asked. */
 const RAIN_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
   Knob("rain", "rain:+,brightness:-", 60)
 ], [
-  DrumPattern(5, 2, "x...............", "........x.......", "x...x...x...x..."),
-  Chord("Dm7", 5, 1, 4, true),
-  Note("bass", "D2", 5, 1, 4, 0.75),
-  Note("piano", "F4", 5, 1, 2, 0.65),
-  Note("piano", "E4", 5, 3, 2, 0.6),
-  Chord("Am7", 6, 1, 4, true),
-  Note("bass", "A2", 6, 1, 4, 0.75),
-  Note("piano", "C4", 6, 1, 3, 0.6)
+  DrumPattern(5, 2, "x.......x.......", "............x...", "x...x...x...x..."),
+  Chord("Am7", 5, 1, 4, true),
+  Note("bass", "A2", 5, 1, 4, 0.7),
+  Note("piano", "E4", 5, 1, 1.5, 0.6),
+  Note("piano", "A4", 5, 2.5, 0.5, 0.55),
+  Note("piano", "C5", 5, 3, 2, 0.65),
+  Chord("Fmaj7", 6, 1, 4, true),
+  Note("bass", "F2", 6, 1, 4, 0.7),
+  Note("piano", "C5", 6, 1, 1.5, 0.6),
+  Note("piano", "B4", 6, 2.5, 0.5, 0.5),
+  Note("piano", "A4", 6, 3, 1.5, 0.55)
 ])`;
 
-/** Answering "switch to jazz" mid-song: all four players and a whole new set of controls, then the next bars in that style. */
+/** Answering "switch to jazz" mid-song: all four players and a whole new set of controls, then the next bars of the same song (its bars 3 and 4) in that style. */
 const SWITCH_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
   Player("upright piano"),
   Player("electric guitar"),
@@ -117,20 +126,24 @@ const SWITCH_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
   Toggle("last call", "tempo:-,loudness:-", false)
 ], [
   DrumPattern(7, 2, "x.........x.....", "....x.......x...", "x...x.x.x...x.x."),
-  Chord("Dm9", 7, 1, 1.5, false),
-  Chord("Dm9", 7, 3.5, 1, false),
-  Note("bass", "D2", 7, 1, 1, 0.75),
-  Note("bass", "F2", 7, 2, 1, 0.7),
-  Note("bass", "A2", 7, 3, 1, 0.75),
-  Note("bass", "C3", 7, 4, 1, 0.7),
-  Note("piano", "F4", 7, 1.5, 0.5, 0.65),
-  Note("piano", "A4", 7, 2, 1, 0.7),
-  Chord("Am9", 8, 1, 1.5, false),
-  Note("bass", "A2", 8, 1, 1, 0.75),
-  Note("bass", "G2", 8, 2, 1, 0.7),
-  Note("bass", "E2", 8, 3, 1, 0.75),
-  Note("bass", "G2", 8, 4, 1, 0.7),
-  Note("piano", "E4", 8, 1.5, 1.5, 0.65)
+  Chord("Cmaj7", 7, 1, 1.5, false),
+  Chord("Cmaj7", 7, 3.5, 1, false),
+  Note("bass", "C3", 7, 1, 1, 0.75),
+  Note("bass", "E3", 7, 2, 1, 0.7),
+  Note("bass", "G2", 7, 3, 1, 0.75),
+  Note("bass", "A2", 7, 4, 1, 0.7),
+  Note("piano", "E4", 7, 1, 1.5, 0.65),
+  Note("piano", "G4", 7, 2.5, 0.5, 0.6),
+  Note("piano", "C5", 7, 3, 2, 0.7),
+  Chord("G9", 8, 1, 1.5, false),
+  Chord("G9", 8, 3.5, 1, false),
+  Note("bass", "G2", 8, 1, 1, 0.75),
+  Note("bass", "B2", 8, 2, 1, 0.7),
+  Note("bass", "D3", 8, 3, 1, 0.75),
+  Note("bass", "E3", 8, 4, 1, 0.7),
+  Note("piano", "B4", 8, 1, 1.5, 0.65),
+  Note("piano", "D5", 8, 2.5, 0.5, 0.6),
+  Note("piano", "A4", 8, 3, 1.5, 0.65)
 ])`;
 
 const RULES = [
@@ -138,10 +151,12 @@ const RULES = [
   "Cast the band for the feeling. Melody: upright piano, music box or violin. Chords: acoustic guitar, electric guitar or harp. Bass: electric bass, upright bass or synth bass. Drums: drum kit, brushes or drum machine. Choose the usual piano, acoustic guitar, electric bass and drum kit only when nothing else fits better.",
   'Note("piano", ...) is the melody player and Chord(...) the chords player, whatever they hold. Write for what they hold: long lines for a violin, short light notes for a music box, strummed chords for a harp, few hits for brushes.',
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",
-  "Bar 1 of the song is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
-  "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests. Pick up where the last bar left off.",
-  "This song may play for a long time, so it must keep moving. A chord progression or a melody figure goes round twice in a row at most; compare with the chords and tune just played, then change it. Do not start every section on the home chord.",
-  "Bass: between E1 and G3, mostly roots and fifths on strong beats.",
+  "The examples show the form, not the music. Pick a key, a chord loop, a rhythm and a tune of your own that fit this listener's feeling and style; never reuse the ones in the examples.",
+  "The hook starts in bar 1: two bars, one simple rhythm, 3 to 5 notes a bar, easy to hum. Everything else in the song grows out of it.",
+  "Repetition makes it a song. Chords go round in a loop of four bars, usually one chord a bar. When the plan says that a bar goes like an earlier one, write that bar again under its new bar number: same chords, same melody pitches, beats and lengths, except for what the plan, the listener or the controls ask to change. Never wander off into new chords or a new tune the plan doesn't ask for.",
+  "Melody: piano, between C4 and C6. Move mostly by step, with a leap now and then that steps back afterwards. Keep one rhythm going through a part, end a phrase on a long note of the chord, and leave a rest to breathe after it.",
+  "Bass: between E1 and G3, mostly roots and fifths on strong beats, with the kick drum. Keep one bass rhythm through a part.",
+  "Drums: keep one groove through a part, snare on beats 2 and 4 in most styles. Save changes for the fill at its end.",
   'Chord symbols use these qualities only: "", m, 7, maj7, m7, dim, aug, sus2, sus4, add9, 5, 6, m6, 9, m9 (e.g. "Am7", "Fmaj7").',
   'DrumPattern steps are 16 characters: "x" hit, "X" accent, "." rest. Leave drums out entirely if the mood wants silence.',
   "Beats run from 1 to 4.75 within a bar; lengths are in beats. Never write two notes of the same instrument and pitch at the same time.",
@@ -189,20 +204,20 @@ function bandLines(band: NonNullable<ComposeRequest["band"]>): string {
 const STYLE_SWITCH = `One exception: if their latest words move the song to another genre or style of music ("switch to EDM", "make it jazz", "now lo-fi"), rebuild the whole desk, even if they name no instrument or control:
 - First write all four Player lines, one for each chair, with the sounds that fit the new style best. Include a player who stays the same. For example a drum machine and synth bass for EDM, brushes and an upright bass for jazz.
 - Then write 2 to 3 new Knob or Toggle controls, which replace every control there is now. Name them after what a listener would want to play with in the new style (for EDM "build-up", "bass drop", "neon lights"), not after the old scene, and set where they start so that the new style is heard at once.
-- Write the drums, chords, bass and melody the way the new style plays them, not as they were in the last bars.
+- Write the drums, chords, bass and melody the way the new style plays them, not as they were in the last bars. Keep the tune recognisable.
 Write all four players only for a switch like this.`;
 
 function userMessage(req: ComposeRequest): string {
   if (req.mode === "new") {
-    return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only. You will be asked for the next bars while these play.`;
+    return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only, with the hook and the first two chords of the loop. You will be asked for the next bars while these play.`;
   }
   const from = req.fromBar ?? 1;
   const to = req.toBar ?? from + 1;
   const count = to - from + 1;
   const task =
     req.mode === "ending"
-      ? `These are the last bars of the song. Write bars ${from}..${to} as its ending: slow the movement down, resolve to the home chord, and let the final chord and notes ring through the last bar.`
-      : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
+      ? `These are the last bars of the song. Write bars ${from}..${to} as its ending: slow the movement down, recall the hook one last time, resolve to the home chord, and let the final chord and notes ring through the last bar.`
+      : `Write bars ${from}..${to}, following straight on from the last bar. The plan for them:\n${planFor(from, to).join("\n")}`;
   const closing =
     req.fresh && req.direction
       ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. Only their latest words count here, not the earlier ones. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. Pull tempo only if their words ask for another speed: it changes the song at once. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.\n\n${STYLE_SWITCH}`
@@ -215,7 +230,7 @@ function userMessage(req: ComposeRequest): string {
     ...(req.direction && req.earlier?.length
       ? [`Earlier, the listener told the band, oldest first:\n${req.earlier.map((said) => `- "${said}"`).join("\n")}\nKeep playing that way, including any style of music they switched to, except where something they said later goes against it. Change no controls or players for these.`]
       : []),
-    ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
+    ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song: where the plan brings bars back, the tune stays recognisable, played their way.`] : []),
     task,
     closing,
   ].join("\n\n");

@@ -667,7 +667,7 @@ export class SongSession {
         direction: this.direction,
         ...(this.earlier.length && { earlier: this.earlier }),
         ...(fresh && { fresh: true }),
-        context: songMemory(this.header!, this.written, fromBar, toBar),
+        context: songMemory(this.header!, this.written, fromBar, toBar, mode === "ending"),
         knobs: this.knobValues(),
         band: this.band(),
         fromBar,

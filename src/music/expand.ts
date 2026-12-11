@@ -64,18 +64,53 @@ export function expandNote(p: NoteProps): NoteEvent | null {
   return makeEvent(p.instrument, midi, start, normalizeLength(p.length), normalizeVelocity(p.velocity));
 }
 
+/** The root's pitch class and the intervals above it. Null for a chord we don't know. */
+function readChord(symbol: string): { root: number; intervals: number[] } | null {
+  const m = CHORD_RE.exec(symbol.trim());
+  const intervals = m && CHORD_INTERVALS[m[2]];
+  const rootMidi = m && pitchToMidi(`${m[1]}3`);
+  return intervals && rootMidi !== null ? { root: rootMidi % 12, intervals } : null;
+}
+
+/** The pitch classes of a chord. Null for a chord we don't know. */
+export function chordNotes(symbol: string): Set<number> | null {
+  const chord = readChord(symbol);
+  return chord && new Set(chord.intervals.map((i) => (chord.root + i) % 12));
+}
+
+/** The three notes that make the chord lie in the octave from E3, whatever the chord... */
+const CORE_FROM = 52;
+/** ...and sevenths and ninths in the octave from C4, above them. */
+const COLOUR_FROM = 60;
+const POWER_FROM = 48;
+
+const inOctaveFrom = (low: number, pitchClass: number) => low + ((((pitchClass - low) % 12) + 12) % 12);
+
+/**
+ * The keys a chord is played on, low to high. Every chord stays in the same
+ * octave, so from one to the next each voice moves a step or stays where it is,
+ * instead of the whole hand jumping. The bass player has the root.
+ */
+function voicing({ root, intervals }: { root: number; intervals: number[] }): number[] {
+  // Two notes a fifth apart only sound strong with the root below.
+  if (intervals.length < 3) return intervals.map((i) => inOctaveFrom(POWER_FROM, root) + i);
+  const keys = intervals.slice(0, 3).map((i) => inOctaveFrom(CORE_FROM, (root + i) % 12));
+  for (const interval of intervals.slice(3)) {
+    const key = inOctaveFrom(COLOUR_FROM, (root + interval) % 12);
+    // Two keys right next to each other grind.
+    keys.push(keys.some((k) => Math.abs(k - key) < 2) ? key + 12 : key);
+  }
+  return keys.sort((a, b) => a - b);
+}
+
 export function expandChord(p: ChordProps): NoteEvent[] {
-  const m = CHORD_RE.exec(p.symbol.trim());
+  const chord = readChord(p.symbol);
   const start = startOf(p.bar, p.beat);
-  if (!m || start === null) return [];
-  const intervals = CHORD_INTERVALS[m[2]];
-  const rootMidi = pitchToMidi(`${m[1]}3`);
-  if (!intervals || rootMidi === null) return [];
-  const root = 48 + ((rootMidi - 48 + 12) % 12); // keep the root inside MIDI 48-59 (Cb, B#)
+  if (!chord || start === null) return [];
   const length = normalizeLength(p.length);
-  return intervals.map((interval, i) => {
+  return voicing(chord).map((midi, i) => {
     const offset = p.strum ? round(i * STRUM_STEP) : 0;
-    return makeEvent("guitar", root + interval, round(start + offset), Math.max(MIN_LENGTH, length - offset), DEFAULT_VELOCITY);
+    return makeEvent("guitar", midi, round(start + offset), Math.max(MIN_LENGTH, length - offset), DEFAULT_VELOCITY);
   });
 }
 

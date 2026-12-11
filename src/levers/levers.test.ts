@@ -11,6 +11,7 @@ import {
   NO_TRIMS,
   parkedFaders,
   parseLevers,
+  brightnessOf,
   performed,
   textureLevels,
   trimFor,
@@ -29,7 +30,8 @@ describe("applyLevers", () => {
   it("is neutral with every knob centred", () => {
     const neutral = applyLevers([{ kind: "knob", label: "x", value: 50, levers: parseLevers("tempo:-") }]);
     expect(neutral).toMatchObject({ tempoScale: 1, gainDb: 0, reverbWet: 0.3, swing: 0, density: 1 });
-    expect(neutral.filterHz).toBeCloseTo(600 * Math.sqrt(20000 / 600));
+    expect(neutral.filterHz).toBeGreaterThan(10000); // recordings sound like themselves, not muffled
+    expect(brightnessOf(neutral.filterHz)).toBeCloseTo(0);
   });
 
   it("maps a maxed knob onto its levers", () => {

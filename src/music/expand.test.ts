@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sadExample } from "@/lang/fixtures/sad";
 import { parseProgram } from "@/lang/parse";
-import { expandAll, expandChord, expandDrums, expandNote } from "./expand";
+import { CHORD_INTERVALS, expandAll, expandChord, expandDrums, expandNote } from "./expand";
 
 describe("expandNote", () => {
   it("converts bar/beat to a start beat with a default velocity", () => {
@@ -43,9 +43,32 @@ describe("expandNote", () => {
 });
 
 describe("expandChord", () => {
-  it("voices chords with the root in octave 3", () => {
-    expect(expandChord({ symbol: "Am", bar: 3, beat: 1, length: 4 }).map((e) => e.midi)).toEqual([57, 60, 64]);
-    expect(expandChord({ symbol: "Cmaj7", bar: 1, beat: 1, length: 4 }).map((e) => e.midi)).toEqual([48, 52, 55, 59]);
+  const keys = (symbol: string) => expandChord({ symbol, bar: 1, beat: 1, length: 4 }).map((e) => e.midi);
+
+  it("plays every chord in the same octave, with sevenths and ninths on top", () => {
+    expect(keys("Am")).toEqual([52, 57, 60]); // E A C
+    expect(keys("Cmaj7")).toEqual([52, 55, 60, 71]); // E G C, and B above
+    expect(keys("G5")).toEqual([55, 62]); // a fifth keeps its root below
+  });
+
+  it("moves from chord to chord by small steps, not by jumping", () => {
+    const loops = [["Am", "F", "C", "G"], ["C", "G", "Am", "F"], ["Dm", "Bb", "F", "C"], ["Em", "C", "G", "D"]];
+    for (const loop of loops) {
+      for (const [i, symbol] of loop.entries()) {
+        const [from, to] = [keys(symbol), keys(loop[(i + 1) % loop.length])];
+        for (const key of to) expect(Math.min(...from.map((k) => Math.abs(k - key)))).toBeLessThanOrEqual(3);
+      }
+    }
+  });
+
+  it("has no two keys of a chord right next to each other, in any key", () => {
+    for (const quality of Object.keys(CHORD_INTERVALS)) {
+      for (const root of ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]) {
+        const played = keys(root + quality);
+        expect(played).toHaveLength(CHORD_INTERVALS[quality].length);
+        expect(played.every((k, i) => i === 0 || k - played[i - 1] >= 2), root + quality).toBe(true);
+      }
+    }
   });
 
   it("staggers strummed strings", () => {
@@ -56,7 +79,7 @@ describe("expandChord", () => {
 
   it("returns nothing for unknown chords and ignores slash bass", () => {
     expect(expandChord({ symbol: "Xq9", bar: 1, beat: 1, length: 4 })).toEqual([]);
-    expect(expandChord({ symbol: "C/G", bar: 1, beat: 1, length: 4 }).map((e) => e.midi)).toEqual([48, 52, 55]);
+    expect(expandChord({ symbol: "C/G", bar: 1, beat: 1, length: 4 }).map((e) => e.midi)).toEqual([52, 55, 60]);
   });
 });
 

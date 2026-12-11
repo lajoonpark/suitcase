@@ -32,7 +32,7 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
 ```
 
 - `src/lang`: the OpenUI component library (`Song`, `Player`, `Knob`, `Toggle`, `DrumPattern`, `Chord`, `Note`), the streaming parser adapter and the prompts.
-- `src/music`: pitch maths, expanding chords and drum patterns into events, and the `Timeline` (seamless per-bar rewrites, hold-filler when the AI falls behind).
+- `src/music`: pitch maths, expanding chords and drum patterns into events, putting wrong notes right, the small unevenness of hands, and the `Timeline` (seamless per-bar rewrites, hold-filler when the AI falls behind).
 - `src/band`: the twelve instruments, and who holds which right now.
 - `src/audio`: the Tone.js engine and its instruments, recorded and synthesized. Audio and drawing read the same Transport clock, so notes land exactly when they sound.
 - `src/view`: the canvas stage (61-key keyboard C2 to C7, plus drum pads).

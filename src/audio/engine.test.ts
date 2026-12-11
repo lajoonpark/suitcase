@@ -259,7 +259,8 @@ describe("AudioEngine.render", () => {
     const made = fake.tone!.nodes.slice(before);
     /** When each note of an instrument sounds: its place in its take, and how long that take is. */
     const played = (kind: string, folder = "") =>
-      made.flatMap((n) => (n.kind === kind && JSON.stringify(n.options.urls ?? "").includes(folder) ? n.played.map((args) => args[2]) : []));
+      // To a tenth of a second: hands are not that exact.
+      made.flatMap((n) => (n.kind === kind && JSON.stringify(n.options.urls ?? "").includes(folder) ? n.played.map((args) => Math.round(Number(args[2]) * 10) / 10) : []));
     return { engine, bytes, made, played };
   };
 
@@ -283,8 +284,13 @@ describe("AudioEngine.render", () => {
   });
 
   it("records each kind of drum hit a few times, and no more", async () => {
-    const { made } = await render(Array.from({ length: 40 }, (_, i) => ev("drums", 36, i)));
-    expect(made.flatMap((n) => (n.kind === "MembraneSynth" ? n.played : []))).toHaveLength(3);
+    const { played } = await render(Array.from({ length: 40 }, (_, i) => ev("drums", 36, i)));
+    expect(played("Sampler", "drum-kit")).toHaveLength(3);
+  });
+
+  it("keeps bass and drums apart from the players who stand in the room, so each gets its own share of it", async () => {
+    const { made } = await render([ev("piano", 60, 0), ev("bass", 40, 0), ev("drums", 36, 0)]);
+    expect(made.filter((n) => n.kind === "ToneBufferSource")).toHaveLength(2);
   });
 
   it("fails when an instrument can't be had, rather than leaving it out", async () => {
@@ -313,9 +319,8 @@ describe("AudioEngine.render", () => {
     const wetSources = wetNodes.filter((n) => n.kind === "ToneBufferSource");
     expect(wetSources.length).toBeGreaterThan(1);
     const bus = wetNodes.find((n) => n.kind === "Volume")!;
-    const textureGains = wetNodes.filter((n) => n.kind === "Gain" && n.into === bus);
-    expect(textureGains.length).toBe(2);
-    expect(textureGains.every((g) => g.gain.ramps.some(([v]) => v === 0))).toBe(true);
+    const fadedOut = wetNodes.filter((n) => n.kind === "Gain" && n.into === bus && n.gain.ramps.some(([v]) => v === 0));
+    expect(fadedOut).toHaveLength(2);
   });
 });
 
