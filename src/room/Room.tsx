@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Timeline } from "@/music/timeline";
 import type { MixState } from "@/music/types";
-import { Backdrop, Lamplight } from "./art/Backdrop";
+import { Backdrop, Lamplight, WindowLight } from "./art/Backdrop";
 import { Bass, BASS_STRINGS } from "./art/Bass";
 import { Drums } from "./art/Drums";
 import { Guitar, GUITAR_STRINGS } from "./art/Guitar";
@@ -22,6 +22,8 @@ interface RoomProps {
 
 const INSTRUMENTS = ["bass", "guitar", "piano", "drums"] as const;
 const KEY_LIT = "#f2b33d";
+/** How much of the gap to a new amount of movement closes per frame: about half a second in all. */
+const EASE = 0.1;
 
 /** Strings bow back and forth between nut and bridge, neighbours in opposite directions. */
 function pluck(paths: Element[], strings: { xs: number[]; top: number; bottom: number }, amount: number) {
@@ -37,8 +39,8 @@ export function Room({ timeline, clock, scale }: RoomProps) {
   const root = useRef<HTMLDivElement>(null);
   const parts = useRef<{ el: Record<string, HTMLElement>; strings: Record<"guitar" | "bass", Element[]>; keys: Map<number, SVGPathElement> } | null>(null);
   const lit = useRef(new Set<number>());
-  const lastMix = useRef<MixState | null>(null);
-  const motion = useRef(1);
+  const shown = useRef<{ mix: MixState; scale: string } | null>(null);
+  const motion = useRef({ now: 1, target: 1 });
   const still = useRef(false);
 
   useEffect(() => {
@@ -69,14 +71,19 @@ export function Room({ timeline, clock, scale }: RoomProps) {
   useBandFrame(timeline, clock, ({ pose, mix, beat }) => {
     const p = parts.current;
     if (!p) return;
-    if (mix !== lastMix.current) {
-      lastMix.current = mix;
+    // Set once per change; the layers ease over in CSS.
+    if (mix !== shown.current?.mix || scale !== shown.current.scale) {
+      shown.current = { mix, scale };
       const light = roomLight(mix, scale);
-      motion.current = light.motion;
+      motion.current.target = light.motion;
+      root.current!.toggleAttribute("data-dusk", light.dusk);
       p.el["light-lamps"].style.opacity = light.lamps.toFixed(3);
       p.el["light-dark"].style.opacity = ((1 - light.lamps) * 0.72).toFixed(3);
-      p.el["light-haze"].style.opacity = (light.haze * 0.4).toFixed(3);
+      p.el["light-haze"].style.opacity = (light.haze * 0.5).toFixed(3);
+      p.el["light-moon"].style.opacity = (light.dusk ? light.beam : 0).toFixed(3);
+      p.el["light-sun"].style.opacity = (light.dusk ? 0 : light.beam).toFixed(3);
     }
+    motion.current.now += (motion.current.target - motion.current.now) * EASE;
     const levels = meterLevels(pose);
     for (const name of INSTRUMENTS) p.el[`glow-${name}`].style.opacity = Math.min(1, levels[name] * 0.85).toFixed(3);
 
@@ -95,7 +102,7 @@ export function Room({ timeline, clock, scale }: RoomProps) {
     }
     lit.current = pressed;
 
-    const m = still.current ? 0 : motion.current;
+    const m = still.current ? 0 : motion.current.now;
     const shake = Math.sin(beat * 46);
     pluck(p.strings.guitar, GUITAR_STRINGS, pose.guitar * m * 7 * shake);
     pluck(p.strings.bass, BASS_STRINGS, pose.bass * m * 9 * Math.sin(beat * 34));
@@ -113,6 +120,7 @@ export function Room({ timeline, clock, scale }: RoomProps) {
     <div ref={root} className={styles.room} aria-hidden="true">
       <Backdrop dusk={roomLight(clock.currentMix(), scale).dusk} />
       <Lamplight />
+      <WindowLight />
       <div className={styles.haze} data-light="haze" />
       <div className={styles.bass}>
         <div className={styles.glow} data-glow="bass" />

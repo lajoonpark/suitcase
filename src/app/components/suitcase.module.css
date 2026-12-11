@@ -340,6 +340,11 @@
   color: var(--paper);
 }
 
+/* What went wrong is always said in full. */
+.promptRow:has(.quietButton) .status[data-error] {
+  white-space: normal;
+}
+
 .status[data-error] {
   color: #ffcdb8;
   font-weight: 600;
@@ -372,6 +377,11 @@
 
 .transport > svg {
   grid-row: span 2;
+}
+
+/* Two buttons and a two-line problem above: the tape machine makes room. */
+.promptForm:has(.quietButton):has(.status[data-error]) + .transport > svg {
+  width: 112px;
 }
 
 .transport .quietButton {

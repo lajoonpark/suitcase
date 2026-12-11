@@ -9,6 +9,7 @@
 
 .backdrop,
 .lamplight,
+.beam,
 .haze,
 .dark,
 .glassSheen {
@@ -18,21 +19,37 @@
   height: 100%;
 }
 
-.backdrop,
 .lamplight,
+.beam,
 .haze,
 .dark {
   will-change: opacity;
-  transition: opacity 500ms ease-out;
+  transition:
+    opacity 500ms ease-out,
+    background-color 500ms ease-out;
+}
+
+.beam {
+  opacity: 0;
 }
 
 .haze {
-  background: linear-gradient(180deg, #d9b58a 0%, rgba(217, 181, 138, 0.75) 62%, rgba(217, 181, 138, 0) 84%);
-  opacity: 0.2;
+  background-color: #d9b58a;
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.75) 62%, transparent 84%);
+  opacity: 0.25;
+}
+
+/* A minor song is played after dark: blue fog, blue shadows. */
+.room[data-dusk] .haze {
+  background-color: #7f93bd;
+}
+
+.room[data-dusk] .dark {
+  background-color: #0a1230;
 }
 
 .dark {
-  background: #170d0b;
+  background-color: #170d0b;
   opacity: 0.27;
 }
 

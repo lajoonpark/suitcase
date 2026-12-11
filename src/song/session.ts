@@ -296,6 +296,7 @@ export class SongSession {
     if (!this.live || this.ending) return;
     this.ending = true;
     this.steerNext = false;
+    this.notice = undefined;
     this.check();
     this.changed();
   }

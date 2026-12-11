@@ -159,4 +159,24 @@ describe("SuitcaseApp", () => {
     expect(isParked("density")).toBe(true);
     expect(isParked("swing")).toBe(false);
   });
+
+  it("stops talking about a refused song once you end the one that plays", async () => {
+    await playSong();
+    replies.next.push(Object.assign(new Error("The music model is unavailable right now."), { status: 502, code: "upstream" }), bars(3));
+    type("happy");
+    await press("New song");
+    expect(screen.getByRole("status")).toHaveTextContent("unavailable");
+    await press("End song");
+    expect(screen.getByRole("status")).toHaveTextContent(/^Bringing it home/);
+  });
+
+  it("keeps the tape on the desk true: the tempo you hear, and the bars written so far", async () => {
+    await playSong();
+    expect(screen.getByText("A minor, 75 BPM, 2 bars")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("slider", { name: "tempo" }), { key: "End" });
+    expect(screen.getByText(/^A minor, 99 BPM/)).toBeInTheDocument();
+    replies.next.push(bars(3));
+    await press("End song");
+    expect(screen.getByText("A minor, 99 BPM, 4 bars")).toBeInTheDocument();
+  });
 });

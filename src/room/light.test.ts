@@ -42,4 +42,14 @@ describe("roomLight", () => {
   ])("scale %j is dusk: %s", (scale, dusk) => {
     expect(roomLight(NEUTRAL_MIX, scale).dusk).toBe(dusk);
   });
+
+  it("lets the moon into a dark sad room and the sun into a bright happy one", () => {
+    const beam = (brightness: string, scale: string) => roomLight(applyLevers([k("x", 100, `brightness:${brightness}`)]), scale).beam;
+    expect(beam("-", "minor")).toBeGreaterThan(beam("+", "minor"));
+    expect(beam("+", "major")).toBeGreaterThan(beam("-", "major"));
+    for (const b of [beam("-", "minor"), beam("+", "minor"), beam("-", "major"), beam("+", "major")]) {
+      expect(b).toBeGreaterThan(0);
+      expect(b).toBeLessThanOrEqual(1);
+    }
+  });
 });

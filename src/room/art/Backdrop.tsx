@@ -197,3 +197,24 @@ export const Lamplight = memo(function Lamplight() {
     </svg>
   );
 });
+
+/** What falls in through the back window: moonlight after dusk, low sun otherwise. Only their opacity changes. */
+export const WindowLight = memo(function WindowLight() {
+  const panes = ["M266 158H334V278H266Z", "M340 158H406V278H340Z"];
+  const shafts = ["M266 158L334 158L622 560L440 560L266 278Z", "M340 158L406 158L838 560L656 560L340 278Z"];
+  return (
+    <>
+      {(["moon", "sun"] as const).map((name) => (
+        <svg key={name} className={styles.beam} data-light={name} viewBox={VIEW} preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <defs>
+            <linearGradient id={`beam-${name}`} x1="266" y1="158" x2="640" y2="560" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor={name === "moon" ? "#b9cdf5" : "#ffd27a"} stopOpacity="0.62" />
+              <stop offset="1" stopColor={name === "moon" ? "#7f9ad6" : "#f0913a"} stopOpacity="0.12" />
+            </linearGradient>
+          </defs>
+          <path d={[...shafts, ...panes].join("")} fill={`url(#beam-${name})`} />
+        </svg>
+      ))}
+    </>
+  );
+});

@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
 import { useKnobStore } from "@/levers/knobStore";
-import { applyLevers, parkedFaders } from "@/levers/levers";
-import { useTrimStore } from "@/levers/trimStore";
+import { parkedFaders } from "@/levers/levers";
+import { deskMix, useTrimStore } from "@/levers/trimStore";
 import { exportMidi, midiFileName } from "@/midi/export";
 import { Desk } from "@/desk/Desk";
 import { Faders } from "@/desk/Faders";
@@ -13,6 +13,7 @@ import { Reels } from "@/desk/Reels";
 import { Timeline } from "@/music/timeline";
 import type { SongHeader } from "@/music/types";
 import { Room } from "@/room/Room";
+import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
 import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
 import type { SessionError } from "@/song/session";
@@ -23,9 +24,6 @@ import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
-
-/** Everything the desk does to the sound: the feeling knobs plus the faders. */
-const deskMix = () => applyLevers(useKnobStore.getState().knobs, useTrimStore.getState().trims);
 
 function statusText(session: SongSession, ended: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
@@ -203,7 +201,11 @@ export function SuitcaseApp() {
             </div>
           </>
         }
-        song={<KnobPanel source={session.source} streaming={session.state === "streaming"} />}
+        song={
+          <SongHeaderContext value={session.header}>
+            <KnobPanel source={session.source} streaming={session.state === "streaming"} />
+          </SongHeaderContext>
+        }
         faders={<Faders parked={parkedFaders(timeline.all())} />}
         machine={
           <>
