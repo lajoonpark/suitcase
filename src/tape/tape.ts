@@ -75,6 +75,12 @@ export function tapeTitle(program: string): string {
   }
 }
 
+/** "A minor, 70 BPM, 24 bars", straight from the text. Empty when it can't be made out. */
+export function tapeFacts(program: string): string {
+  const [, bpm, key, scale, bars] = /^root = Song\(\s*"(?:[^"\\]|\\.)*", ([\d.]+), "([A-G][#b]?)", "([a-z ]+)", (\d+)/.exec(program) ?? [];
+  return bars ? `${key} ${scale}, ${Math.round(Number(bpm))} BPM, ${bars} bars` : "";
+}
+
 /** randomUUID would do, but browsers only have it on https. */
 export function newTapeId(): string {
   return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");

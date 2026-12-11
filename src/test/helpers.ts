@@ -25,3 +25,13 @@ export const tape = (): SharedTape => ({
 export function openPopovers(): void {
   document.body.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
 }
+
+/** jsdom has the dialog element, but not showModal(). */
+export function openDialogs(): void {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}

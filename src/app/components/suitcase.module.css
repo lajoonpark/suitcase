@@ -38,11 +38,48 @@
   color: var(--paper);
 }
 
+/* A cassette label on the beam: opens the shelf. */
+.tapesButton {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 4px 12px 4px 9px;
+  border: 3px solid var(--ink);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-hand), cursive;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The beam is thin; the finger's target is not. */
+.tapesButton::after {
+  content: "";
+  position: absolute;
+  inset: -8px -5px;
+}
+
+.tapesButton:hover {
+  background: #fff1d6;
+}
+
+.tapesButton svg {
+  width: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
 .recording {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin-left: auto;
   padding: 5px 13px 5px 10px;
   border: 3px solid var(--ink);
   border-radius: 7px;
@@ -218,6 +255,7 @@
 }
 
 .exampleNote:focus-visible,
+.tapesButton:focus-visible,
 .button:focus-visible,
 .quietButton:focus-visible,
 .linkButton:focus-visible {
@@ -477,6 +515,65 @@
   color: var(--ink);
 }
 
+.sheetHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.dialog .linkButton {
+  color: var(--ink);
+}
+
+/* The shelf: one tape under the other, the sheet's head and foot stay put. */
+.tapes {
+  list-style: none;
+  max-height: min(52dvh, 440px);
+  margin-inline: -10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tape {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 14px;
+  border-top: 2px dashed rgba(31, 20, 16, 0.35);
+}
+
+.tapeLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  line-height: 1.4;
+  text-wrap: balance;
+  color: #4a3527;
+}
+
+.tapeTitle {
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.15;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.shelfNews {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  font-weight: 600;
+}
+
+/* It stays in the page while it has nothing to say, so screen readers hear it when it does. */
+.shelfNews:empty {
+  margin-top: -12px;
+}
+
 /*
  * Phones and tablets. The band stays put and the desk scrolls under it (see
  * desk.module.css for the panels). Phones lying down are short, so height counts too.
@@ -503,6 +600,15 @@
     gap: 6px;
     padding: 4px 9px 4px 7px;
     font-size: 15px;
+  }
+
+  .tapesButton {
+    padding: 3px 9px 3px 7px;
+    font-size: 15px;
+  }
+
+  .tapesButton svg {
+    width: 23px;
   }
 
   .ticker {
@@ -581,6 +687,22 @@
 
 /* Upright phones: the AI's tape hangs from the beam, over the glass. */
 @media (max-width: 700px) {
+  .tapesButton {
+    padding: 4px 6px;
+  }
+
+  .tapesButton span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .tapesButton svg {
+    width: 25px;
+  }
+
   .ticker {
     position: absolute;
     top: calc(100% + 6px);
@@ -655,9 +777,10 @@
   }
 }
 
-/* The narrowest phones: the lamp alone says it. */
-@media (max-width: 385px) {
+/* Small phones: the lamp alone says it. */
+@media (max-width: 440px) {
   .recording {
+    gap: 0;
     padding: 6px;
     font-size: 0;
   }
@@ -666,9 +789,25 @@
     width: 16px;
     height: 16px;
   }
+}
+
+@media (max-width: 385px) {
+  .beam {
+    gap: 6px;
+  }
+
+  .tagline {
+    font-size: 15px;
+  }
 
   .emptyTitle {
     font-size: 17px;
+  }
+}
+
+@media (max-width: 340px) {
+  .tagline {
+    display: none;
   }
 }
 

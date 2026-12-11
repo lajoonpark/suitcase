@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tape } from "@/test/helpers";
-import { MAX_PROGRAM_CHARS, newTapeId, sharedTapeSchema, tapeTitle } from "./tape";
+import { MAX_PROGRAM_CHARS, newTapeId, sharedTapeSchema, tapeFacts, tapeTitle } from "./tape";
 
 const refuses = (change: Record<string, unknown>) => !sharedTapeSchema.safeParse({ ...tape(), ...change }).success;
 
@@ -35,6 +35,17 @@ describe("tapeTitle", () => {
     expect(tapeTitle('root = Song(" ", 90')).toBe("Untitled");
     expect(tapeTitle("root = Song(")).toBe("Untitled");
     expect(tapeTitle('root = Song("\\q", 90')).toBe("Untitled");
+  });
+});
+
+describe("tapeFacts", () => {
+  it("says what the track sheet says", () => {
+    expect(tapeFacts('root = Song("He said \\"no\\", 3", 92, "F#", "dorian", 24, [')).toBe("F# dorian, 92 BPM, 24 bars");
+    expect(tapeFacts(tape().program)).toMatch(/^A minor, \d+ BPM, 8 bars$/);
+  });
+
+  it("says nothing about a song it can't make out", () => {
+    expect(tapeFacts('root = Song("x", fast')).toBe("");
   });
 });
 

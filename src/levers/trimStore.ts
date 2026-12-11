@@ -9,6 +9,7 @@ interface TrimState {
   trims: Trims;
   setTrim(lever: Lever, value: number): void;
   resetTrim(lever: Lever): void;
+  setAll(trims: Trims): void;
   resetAll(): void;
 }
 
@@ -16,6 +17,7 @@ export const useTrimStore = create<TrimState>((set) => ({
   trims: NO_TRIMS,
   setTrim: (lever, value) => set((s) => ({ trims: { ...s.trims, [lever]: value } })),
   resetTrim: (lever) => set((s) => ({ trims: { ...s.trims, [lever]: 0 } })),
+  setAll: (trims) => set({ trims }),
   resetAll: () => set({ trims: NO_TRIMS }),
 }));
 
