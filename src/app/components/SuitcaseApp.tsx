@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
+import { useBandStore } from "@/band/bandStore";
 import { useKnobStore } from "@/levers/knobStore";
 import { parkedFaders } from "@/levers/levers";
 import { deskMix, useTrimStore } from "@/levers/trimStore";
@@ -58,6 +59,10 @@ export function SuitcaseApp() {
     void engine.preload();
     engine.setOnEnded(() => setEndedSong(session.header));
     const unsubscribeFaders = useTrimStore.subscribe(() => engine.setMix(deskMix()));
+    const unsubscribeBand = useBandStore.subscribe((s, prev) => {
+      if (s.cast !== prev.cast) engine.setCast(s.cast);
+      if (s.out !== prev.out) engine.setMix(deskMix());
+    });
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
       if (s.knobs !== prev.knobs) engine.setMix(deskMix());
       if (s.grabbedAt !== prev.grabbedAt) session.knobGrabbed();
@@ -66,6 +71,7 @@ export function SuitcaseApp() {
     return () => {
       unsubscribe();
       unsubscribeFaders();
+      unsubscribeBand();
       engine.setOnEnded(null);
       session.dispose();
       engine.stop();

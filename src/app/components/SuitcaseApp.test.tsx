@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useBandStore } from "@/band/bandStore";
+import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import type { MixState } from "@/music/types";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null, cast: null as Cast | null }));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
@@ -14,6 +16,9 @@ vi.mock("@/audio/engine", () => ({
     start = async () => {};
     setMix = (mix: MixState) => {
       engine.mix = mix;
+    };
+    setCast = (cast: Cast) => {
+      engine.cast = cast;
     };
     setBars = () => {};
     bpm = () => 70;
@@ -136,6 +141,17 @@ describe("SuitcaseApp", () => {
     await playSong();
     expect(screen.getByText(/wrote bars 1–2/)).toBeInTheDocument();
     expect(screen.getByText(/Note\("piano", "B4", 8, 3, 2, 0\.75\)/)).toBeInTheDocument();
+  });
+
+  it("hands the band's instruments and who sits out to the sound, without asking the AI", async () => {
+    await playSong();
+    const asked = replies.asked.length;
+    act(() => useBandStore.getState().setSound("violin"));
+    expect(engine.cast!.piano).toBe("violin");
+    act(() => useBandStore.getState().setOut("drums", true));
+    expect(engine.mix!.out).toEqual(["drums"]);
+    await act(() => new Promise((r) => setTimeout(r, 750)));
+    expect(replies.asked).toHaveLength(asked);
   });
 
   it("follows the faders at once without asking the AI, until a new song starts", async () => {
