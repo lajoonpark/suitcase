@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { useBandStore } from "@/band/bandStore";
 import type { Cast } from "@/band/sounds";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
 import type { MixState } from "@/music/types";
 import { useShelf } from "@/tape/shelf";
-import { tapeFacts, tapeTitle } from "@/tape/tape";
+import { tapeFacts, tapeTitle, type SharedTape } from "@/tape/tape";
 import { openDialogs, openPopovers, tape } from "@/test/helpers";
 import { SuitcaseApp } from "./SuitcaseApp";
 
@@ -340,5 +340,55 @@ describe("SuitcaseApp", () => {
     expect(engine.rendered).toMatchObject({ piano: "violin" });
     await press("MIDI for Suno");
     expect(saved).toEqual(["suitcase-empty-rooms.wav", "suitcase-empty-rooms.mid"]);
+  });
+
+  it("makes a link to what is heard now, and keeps it with the tape", async () => {
+    const post = vi.fn(async () => Response.json({ id: "link1" })) as unknown as Mock<typeof fetch>;
+    vi.stubGlobal("fetch", post);
+    await playSong();
+    act(() => useBandStore.getState().setOut("drums", true));
+    await press("Take it home");
+    await press("Copy a link");
+    expect(JSON.parse(post.mock.calls[0][1]!.body as string)).toMatchObject({ prompt: "a sad, lonely melody that will make me sad", desk: { out: ["drums"] } });
+    expect(screen.getByRole("textbox", { name: "Link to this song" })).toHaveValue(`${location.origin}/t/link1`);
+    expect(useShelf.getState().tapes[0].link!.id).toBe("link1");
+  });
+
+  describe("opened from a link", () => {
+    const open = (shared: SharedTape) => {
+      cleanup();
+      render(<SuitcaseApp shared={{ tape: shared }} />);
+    };
+
+    it("says what the tape is and plays it when asked, without the AI", async () => {
+      open(tape());
+      expect(screen.getByRole("heading", { name: "Empty Rooms" })).toBeInTheDocument();
+      expect(screen.getByText("Made from “a sad, lonely melody”")).toBeInTheDocument();
+      expect(engine.playing).toBe(false);
+      await press("Play the tape");
+      expect(engine.playing).toBe(true);
+      expect(replies.asked).toHaveLength(0);
+      expect(screen.getByRole("status")).toHaveTextContent("On tape: “a sad, lonely melody”");
+      expect(screen.queryByRole("button", { name: "Play the tape" })).toBeNull();
+      expect(titles()).toEqual([]);
+    });
+
+    it("becomes a tape of your own once you carry it on", async () => {
+      open(tape());
+      await press("Play the tape");
+      replies.next.push(bars(9));
+      engine.beat = 31;
+      await press("Keep going");
+      expect(replies.asked).toMatchObject([{ mode: "next" }]);
+      reload();
+      expect(titles()).toEqual(["Empty Rooms"]);
+    });
+
+    it("says so when the tape can't be played", async () => {
+      open({ ...tape(), program: "root = Song(" });
+      await press("Play the tape");
+      expect(screen.getByRole("alert")).toHaveTextContent("This tape is damaged and can't be played.");
+      expect(engine.playing).toBe(false);
+    });
   });
 });

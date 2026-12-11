@@ -21,7 +21,8 @@ import { SongSession } from "@/song/session";
 import { composeWithKey, NEEDS_KEY_CODES } from "@/song/byok";
 import type { SessionError } from "@/song/session";
 import { useShelf } from "@/tape/shelf";
-import { MAX_PROGRAM_CHARS, tapeTitle } from "@/tape/tape";
+import { handOver, shareTape } from "@/tape/share";
+import { MAX_PROGRAM_CHARS, newTapeId, tapeTitle, type SharedTape } from "@/tape/tape";
 import { Stage } from "@/view/Stage";
 import { ByokDialog } from "./ByokDialog";
 import { KnobPanel } from "./KnobPanel";
@@ -59,7 +60,12 @@ function statusText(session: SongSession, ended: boolean, replaying: boolean): s
   return session.direction ? `Heard: “${session.direction}”` : "Playing until you end it";
 }
 
-export function SuitcaseApp() {
+interface SuitcaseAppProps {
+  /** The tape this page was opened for, from a link. */
+  shared?: { tape: SharedTape };
+}
+
+export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   const [prompt, setPrompt] = useState("");
   /** The song that has played to its end. A new or longer song has a new header, so it clears itself. */
   const [endedSong, setEndedSong] = useState<SongHeader | null>(null);
@@ -69,6 +75,7 @@ export function SuitcaseApp() {
   const [manualKeyDialog, setManualKeyDialog] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [takeHomeOpen, setTakeHomeOpen] = useState(false);
+  const [sharedDamaged, setSharedDamaged] = useState(false);
   /** The tape the song was last kept on. When it is gone from the shelf, the listener erased it. */
   const keptId = useRef<string | null>(null);
   const { timeline, engine, session } = useMemo(() => {
@@ -167,10 +174,20 @@ export function SuitcaseApp() {
     const tape = useShelf.getState().tapes.find((t) => t.id === id);
     if (!tape || !session.load(tape, id)) return false;
     keptId.current = id;
+    startTape();
+    return true;
+  };
+
+  const startTape = () => {
     setPrompt("");
     void engine.start();
     session.play();
-    return true;
+  };
+
+  /** Someone else's tape: it gets an id of its own here, and a place on this shelf once it is carried on. */
+  const playShared = () => {
+    if (session.load(shared!.tape, newTapeId())) startTape();
+    else setSharedDamaged(true);
   };
 
   const keepGoing = () => {
@@ -199,6 +216,15 @@ export function SuitcaseApp() {
   const takeHome = () => {
     keep();
     setTakeHomeOpen(true);
+  };
+
+  const takeLink = async () => {
+    const id = session.tapeId;
+    const link = useShelf.getState().tapes.find((t) => t.id === id)?.link;
+    const song = session.record()!;
+    const made = shareTape({ ...song, id, savedAt: Date.now(), link }).then(({ url }) => url);
+    const how = await handOver(made, tapeTitle(song.program));
+    return { url: await made, how };
   };
 
   const takeAudio = async () => {
@@ -249,7 +275,19 @@ export function SuitcaseApp() {
           />
         </div>
         {session.header && <Players onNote={() => session.bandChanged()} />}
-        {!hasSong && (
+        {!hasSong && shared && (
+          <div className={styles.emptyState}>
+            <h2 className={styles.emptyTitle}>{tapeTitle(shared.tape.program)}</h2>
+            <div className={styles.sharedTape}>
+              <p className={styles.sharedWords}>Made from “{shared.tape.prompt}”</p>
+              <button type="button" className={styles.button} onClick={playShared}>
+                Play the tape
+              </button>
+              {sharedDamaged && <p role="alert">This tape is damaged and can&apos;t be played.</p>}
+            </div>
+          </div>
+        )}
+        {!hasSong && !shared && (
           <div className={styles.emptyState}>
             <p className={styles.emptyTitle}>Type a feeling. The band plays it.</p>
             <ul className={styles.examples}>
@@ -319,7 +357,7 @@ export function SuitcaseApp() {
                 <button type="button" className={styles.button} onClick={takeHome}>
                   Take it home
                 </button>
-                <p className={styles.exportHint}>As audio, or MIDI for Suno.</p>
+                <p className={styles.exportHint}>A link, audio, or MIDI.</p>
               </div>
             )}
             <button type="button" className={styles.linkButton} onClick={() => setManualKeyDialog(true)}>
@@ -335,6 +373,8 @@ export function SuitcaseApp() {
           open={takeHomeOpen}
           cut={takeHomeOpen && renderPlan(session.notes(), header, deskMix()).cut}
           onClose={() => setTakeHomeOpen(false)}
+          words={[session.prompt, session.direction].filter((w) => w !== undefined)}
+          onLink={takeLink}
           onAudio={takeAudio}
           onMidi={takeMidi}
         />

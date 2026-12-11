@@ -263,6 +263,75 @@
   outline-offset: 3px;
 }
 
+/* A tape from a link: one bigger note under its title. */
+.sharedTape {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(330px, 100%);
+  padding: 20px 20px 22px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-hand), cursive;
+  font-size: 20px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  filter: drop-shadow(3px 4px 0 rgba(31, 20, 16, 0.55));
+  transform: rotate(0.6deg);
+  pointer-events: auto;
+}
+
+.sharedTape .button {
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+/* People can type 300 characters. The button has to stay on the glass. */
+.sharedWords {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+@container (max-height: 330px) {
+  .sharedWords {
+    -webkit-line-clamp: 2;
+  }
+}
+
+@container (max-height: 240px) {
+  .sharedTape {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    width: min(470px, 100%);
+    padding: 10px 14px 14px;
+    font-size: 17px;
+  }
+
+  .sharedTape [role="alert"] {
+    grid-column: span 2;
+  }
+}
+
+/* A link that leads nowhere. */
+.noTape {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px;
+  text-align: center;
+}
+
+.noTape .button {
+  display: grid;
+  place-content: center;
+  text-decoration: none;
+}
+
 /* Talking to the band. */
 .promptForm {
   display: flex;

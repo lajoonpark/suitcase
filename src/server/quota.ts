@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-/** Free per visitor per day: songs, and the sections (2 to 4 bars) written while they play. */
-export const LIMITS = { song: 3, section: 120 } as const;
+/** Free per visitor per day: songs, the sections (2 to 4 bars) written while they play, and links to tapes. */
+export const LIMITS = { song: 3, section: 120, tape: 30 } as const;
 export type QuotaKind = keyof typeof LIMITS;
 
 const COOKIE = "sc_vid";
@@ -9,9 +9,10 @@ const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 const TTL_SECONDS = 60 * 60 * 24 * 2;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The Redis commands the quota needs (Upstash's client satisfies this). */
+/** The Redis commands the quota and the shared tapes need (Upstash's client satisfies this). */
 export interface QuotaRedis {
   get<T = unknown>(key: string): Promise<T | null>;
+  set(key: string, value: unknown, opts: { ex: number }): Promise<unknown>;
   incr(key: string): Promise<number>;
   incrbyfloat(key: string, by: number): Promise<number | string>;
   expire(key: string, seconds: number): Promise<unknown>;

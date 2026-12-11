@@ -24,8 +24,8 @@ export interface SharedTape {
 export interface Tape extends SharedTape {
   id: string;
   savedAt: number;
-  /** The link made for it, and the song as it was then. */
-  link?: { id: string; program: string };
+  /** The last link made for it, and the fingerprint of what it links to. */
+  link?: { id: string; of: string };
 }
 
 const perLever = (each: z.ZodNumber) => z.strictObject(Object.fromEntries(LEVERS.map((l) => [l, each])) as Record<Lever, z.ZodNumber>);
@@ -50,7 +50,7 @@ export const sharedTapeSchema: z.ZodType<SharedTape> = z.strictObject({
 const shelfPart = z.object({
   id: z.string().min(1),
   savedAt: z.number(),
-  link: z.object({ id: z.string(), program }).optional(),
+  link: z.object({ id: z.string(), of: z.string() }).optional(),
 });
 
 /** A tape from this browser's storage, or null when it is spoiled. */
@@ -64,6 +64,21 @@ export function storedTape(value: unknown): Tape | null {
 
 /** Just the part that may leave this browser. */
 export const toShared = ({ v, prompt, direction, program, desk }: SharedTape): SharedTape => ({ v, prompt, ...(direction && { direction }), program, desk });
+
+/** The same for two tapes that share the same song and desk. (cyrb53, by bryc: short, and good enough to tell a visitor's own songs apart.) */
+export function fingerprint(tape: SharedTape): string {
+  const text = JSON.stringify(toShared(tape));
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
 
 /** The song's title, straight from the text. */
 export function tapeTitle(program: string): string {

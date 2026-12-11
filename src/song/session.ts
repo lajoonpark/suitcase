@@ -165,8 +165,8 @@ export class SongSession {
   live = false;
   /** The listener has ended the song: it closes with the ending. */
   ending = false;
-  /** Which tape this song is. A new one for every song that is composed. */
-  tapeId = newTapeId();
+  /** Which tape this song is. A new one for every song that is composed; none before the first. */
+  tapeId = "";
   /** A finished tape is on, and nobody has carried it on yet. */
   onTape = false;
   /** What the model is writing, or wrote last. Has its own subscription: it changes with every chunk. */
