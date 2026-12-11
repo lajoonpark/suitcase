@@ -3,7 +3,7 @@ import { castFrom, chairOf, playersOf } from "@/band/sounds";
 import { formatBars } from "@/lang/format";
 import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
-import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
+import { MAX_EARLIER, MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
 import { MAX_CONTROLS, MAX_NEW_CONTROLS, useKnobStore } from "@/levers/knobStore";
 import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
@@ -173,6 +173,8 @@ export class SongSession {
   writing: Writing | null = null;
   /** The last thing the listener told the band mid-song. */
   direction: string | undefined;
+  /** What they told it before that, oldest first. */
+  private earlier: string[] = [];
   /** Labels of the controls the latest direction brought. */
   newControls: string[] = [];
 
@@ -238,6 +240,7 @@ export class SongSession {
       useBandStore.getState().reset();
       this.prompt = prompt;
       this.direction = undefined;
+      this.earlier = [];
       this.newControls = [];
       this.directionSeq = 0;
       this.answeredDirection = 0;
@@ -360,6 +363,7 @@ export class SongSession {
     this.retryPrompt = null;
     this.prompt = tape.prompt;
     this.direction = tape.direction;
+    this.earlier = [];
     this.newControls = [];
     this.directionSeq = 0;
     this.answeredDirection = 0;
@@ -412,6 +416,7 @@ export class SongSession {
   /** The listener says something while the song plays: the bars that are not close yet follow it. */
   steer(direction: string): void {
     if (!this.canSteer()) return;
+    if (this.direction) this.earlier = [...this.earlier, this.direction].slice(-MAX_EARLIER);
     this.direction = direction;
     this.directionSeq++;
     this.newControls = [];
@@ -590,8 +595,15 @@ export class SongSession {
     let adoptedKnobs = 0;
     const brought: string[] = [];
 
+    /**
+     * Take in the players and controls of an answer to something new. All four
+     * players with controls means the song switched style: those controls take
+     * the place of everything on the desk. The parser holds the array back until
+     * it is closed, so players and controls always arrive here together.
+     */
     const adopt = () => {
       if (!fresh || (this.adoptedDirection >= turn && !adoptedHere)) return;
+      const switched = new Set(program.players.map(chairOf)).size === INSTRUMENTS.length;
       let changed = false;
       if (program.players.length > seenPlayers) {
         const band = useBandStore.getState();
@@ -599,7 +611,12 @@ export class SongSession {
         seenPlayers = program.players.length;
         changed = true;
       }
-      if (program.knobs.length > seenKnobs && adoptedKnobs < MAX_NEW_CONTROLS) {
+      if (switched && program.knobs.length > seenKnobs) {
+        seenKnobs = program.knobs.length;
+        useKnobStore.getState().setKnobs(program.knobs.slice(0, MAX_CONTROLS));
+        if (turn === this.directionSeq) this.newControls = useKnobStore.getState().knobs.map((k) => k.label);
+        changed = true;
+      } else if (program.knobs.length > seenKnobs && adoptedKnobs < MAX_NEW_CONTROLS) {
         const batch = program.knobs.slice(seenKnobs, seenKnobs + (MAX_NEW_CONTROLS - adoptedKnobs));
         seenKnobs = program.knobs.length;
         adoptedKnobs += batch.length;
@@ -645,6 +662,7 @@ export class SongSession {
         mode,
         prompt: this.prompt,
         direction: this.direction,
+        ...(this.earlier.length && { earlier: this.earlier }),
         ...(fresh && { fresh: true }),
         context: songMemory(this.header!, this.written, fromBar, toBar),
         knobs: this.knobValues(),

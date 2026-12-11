@@ -175,12 +175,12 @@ export const library = createLibrary({
     {
       name: "Band",
       components: ["Player"],
-      notes: ["Four players, one for each chair, at the start of the controls array when a song opens."],
+      notes: ["Four players, one for each chair, at the start of the controls array when a song opens or switches to another style of music."],
     },
     {
       name: "Controls",
       components: ["Knob", "Toggle"],
-      notes: ["Name controls after feelings from the prompt, never technical terms."],
+      notes: ["Name controls after feelings from the prompt, or after the style of music the listener switched to, never technical terms."],
     },
     {
       name: "Music",

@@ -14,11 +14,16 @@ const MAX_BAR = 100_000;
 /** The most bars one request may ask for. */
 export const MAX_SECTION_BARS = 4;
 
+/** How many of the listener's messages before the latest one the band still goes by. */
+export const MAX_EARLIER = 2;
+
 const requestShape = z.object({
   mode: z.enum(["new", "next", "ending"]),
   prompt: z.string().trim().min(1).max(300),
   /** What the listener last told the band while the song was playing. */
   direction: z.string().trim().min(1).max(300).optional(),
+  /** What they told it before that, oldest first. */
+  earlier: z.array(z.string().trim().min(1).max(300)).max(MAX_EARLIER).optional(),
   /** The direction has not been answered yet: this answer may change the desk and the band. */
   fresh: z.boolean().optional(),
   context: z.string().max(16_000).optional(),
@@ -48,7 +53,7 @@ const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes
 
 Write root = Song(...) with every part inline in its arrays, one component per line, in this exact order:
 1. The Song header (title, bpm, key, scale, and how many bars this answer holds).
-2. When you open a song: first the band, one Player for each of the four chairs, chosen for this feeling. Then, in the same array, 2 to 3 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, rain (rain on the window), crackle (old vinyl), with + or - for the direction that turning the control up pushes. Use rain or crackle only when the feeling really has rain or an old record in it. After the opening write [], unless told the listener just said something new that calls for a new control or a different instrument.
+2. When you open a song: first the band, one Player for each of the four chairs, chosen for this feeling. Then, in the same array, 2 to 3 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, rain (rain on the window), crackle (old vinyl), with + or - for the direction that turning the control up pushes. Use rain or crackle only when the feeling really has rain or an old record in it. After the opening write [], unless told the listener just said something new that calls for a new control, a different instrument or a different style of music. A switch of style changes the whole band and all the controls.
 3. One DrumPattern for the bars you were asked for (a second one only for a fill in the last bar).
 4. Then the music bar by bar, because each bar plays as soon as it is written: for the first bar, its Chord(s), then its bass Notes, then its piano Notes; then the same for the next bar. Never go back to an earlier bar, and stop after the last bar you were asked for.`;
 
@@ -101,6 +106,33 @@ const RAIN_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
   Note("piano", "C4", 6, 1, 3, 0.6)
 ])`;
 
+/** Answering "switch to jazz" mid-song: all four players and a whole new set of controls, then the next bars in that style. */
+const SWITCH_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
+  Player("upright piano"),
+  Player("electric guitar"),
+  Player("upright bass"),
+  Player("brushes"),
+  Knob("late-night swing", "swing:+,density:+", 75),
+  Knob("smoky room", "space:+,brightness:-", 60),
+  Toggle("last call", "tempo:-,loudness:-", false)
+], [
+  DrumPattern(7, 2, "x.........x.....", "....x.......x...", "x...x.x.x...x.x."),
+  Chord("Dm9", 7, 1, 1.5, false),
+  Chord("Dm9", 7, 3.5, 1, false),
+  Note("bass", "D2", 7, 1, 1, 0.75),
+  Note("bass", "F2", 7, 2, 1, 0.7),
+  Note("bass", "A2", 7, 3, 1, 0.75),
+  Note("bass", "C3", 7, 4, 1, 0.7),
+  Note("piano", "F4", 7, 1.5, 0.5, 0.65),
+  Note("piano", "A4", 7, 2, 1, 0.7),
+  Chord("Am9", 8, 1, 1.5, false),
+  Note("bass", "A2", 8, 1, 1, 0.75),
+  Note("bass", "G2", 8, 2, 1, 0.7),
+  Note("bass", "E2", 8, 3, 1, 0.75),
+  Note("bass", "G2", 8, 4, 1, 0.7),
+  Note("piano", "E4", 8, 1.5, 1.5, 0.65)
+])`;
+
 const RULES = [
   "Write exactly one parts array: open it after the controls, put every DrumPattern, Chord and Note straight into it, and close it once, after the last note of the last bar. No array per bar, no arrays inside it, no named parts, nothing after the closing ]).",
   "Cast the band for the feeling. Melody: upright piano, music box or violin. Chords: acoustic guitar, electric guitar or harp. Bass: electric bass, upright bass or synth bass. Drums: drum kit, brushes or drum machine. Choose the usual piano, acoustic guitar, electric bass and drum kit only when nothing else fits better.",
@@ -135,7 +167,7 @@ export function systemPrompt(): string {
     (prompt, advice) => prompt.replace(advice, ""),
     generateSystemPrompt({
       library: spec as LibrarySpec,
-      promptOptions: { preamble: PREAMBLE, examples: [OPENING_EXAMPLE, NEXT_EXAMPLE, RAIN_EXAMPLE], additionalRules: RULES },
+      promptOptions: { preamble: PREAMBLE, examples: [OPENING_EXAMPLE, NEXT_EXAMPLE, RAIN_EXAMPLE, SWITCH_EXAMPLE], additionalRules: RULES },
     }),
   );
   return cachedSystemPrompt;
@@ -152,6 +184,13 @@ function bandLines(band: NonNullable<ComposeRequest["band"]>): string {
     .join("\n");
 }
 
+/** The session takes all four players plus controls as a switch: see SongSession.write(). */
+const STYLE_SWITCH = `One exception: if their latest words move the song to another genre or style of music ("switch to EDM", "make it jazz", "now lo-fi"), rebuild the whole desk, even if they name no instrument or control:
+- First write all four Player lines, one for each chair, with the sounds that fit the new style best. Include a player who stays the same. For example a drum machine and synth bass for EDM, brushes and an upright bass for jazz.
+- Then write 2 to 3 new Knob or Toggle controls, which replace every control there is now. Name them after what a listener would want to play with in the new style (for EDM "build-up", "bass drop", "neon lights"), not after the old scene, and set where they start so that the new style is heard at once.
+- Write the drums, chords, bass and melody the way the new style plays them, not as they were in the last bars.
+Write all four players only for a switch like this.`;
+
 function userMessage(req: ComposeRequest): string {
   if (req.mode === "new") {
     return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only. You will be asked for the next bars while these play.`;
@@ -165,13 +204,16 @@ function userMessage(req: ComposeRequest): string {
       : `Write bars ${from}..${to}, following straight on from the last bar.\n${planFor(from, to).join("\n")}`;
   const closing =
     req.fresh && req.direction
-      ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.`
+      ? `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on. In the first array put only what the listener's words call for. Only their latest words count here, not the earlier ones. If they name something a new control would let them play with, write one Knob or Toggle for it, named in their words, and pull the levers that make it true. If they ask for a different instrument, write that Player. If neither, write []. Never repeat a control that is already there.\n\n${STYLE_SWITCH}`
       : `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`;
   return [
     `The listener's prompt: "${req.prompt}"`,
     `The song so far:\n${req.context ?? ""}`,
     `The controls right now (0 = not at all, 100 = as much as possible). Let the new bars follow them:\n${knobLines(req.knobs)}`,
     ...(req.band?.length ? [`The band right now. Write for what they hold:\n${bandLines(req.band)}`] : []),
+    ...(req.direction && req.earlier?.length
+      ? [`Earlier, the listener told the band, oldest first:\n${req.earlier.map((said) => `- "${said}"`).join("\n")}\nKeep playing that way, including any style of music they switched to, except where something they said later goes against it. Change no controls or players for these.`]
+      : []),
     ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
     task,
     closing,

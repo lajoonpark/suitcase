@@ -47,7 +47,7 @@
         "Player"
       ],
       "notes": [
-        "Four players, one for each chair, at the start of the controls array when a song opens."
+        "Four players, one for each chair, at the start of the controls array when a song opens or switches to another style of music."
       ]
     },
     {
@@ -57,7 +57,7 @@
         "Toggle"
       ],
       "notes": [
-        "Name controls after feelings from the prompt, never technical terms."
+        "Name controls after feelings from the prompt, or after the style of music the listener switched to, never technical terms."
       ]
     },
     {

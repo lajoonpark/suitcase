@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { KnobSpec } from "@/music/types";
 
-/** The most controls the desk holds at once. Opening controls never leave. */
+/** The most controls the desk holds at once. Opening controls only leave when the song switches style. */
 export const MAX_CONTROLS = 5;
 /** The most new controls one direction can bring. */
 export const MAX_NEW_CONTROLS = 2;
