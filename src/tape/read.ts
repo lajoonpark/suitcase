@@ -1,0 +1,45 @@
+import { castFrom, type Cast } from "@/band/sounds";
+import { formatBars } from "@/lang/format";
+import { parseProgram } from "@/lang/parse";
+import { expandAll } from "@/music/expand";
+import { barOf } from "@/music/pitch";
+import type { KnobSpec, NoteEvent, SongHeader } from "@/music/types";
+import { tapeTitle, type SharedTape } from "./tape";
+
+/** Over an hour at any tempo. What a tape claims past this is not played. */
+const MAX_BARS = 2000;
+const MAX_KNOBS = 8;
+const MAX_LABEL_CHARS = 80;
+const MAX_NAME_CHARS = 16;
+
+export interface OpenTape {
+  header: SongHeader;
+  cast: Cast;
+  knobs: KnobSpec[];
+  events: NoteEvent[];
+  /** Every bar as OpenUI Lang lines, for the AI to carry on from. */
+  written: Map<number, string[]>;
+}
+
+/** A tape back into a song, read the way the AI's answers are. Null when there is nothing to play. Tapes can come from strangers, so sizes are kept within reason. */
+export function readTape(tape: SharedTape): OpenTape | null {
+  const program = parseProgram(tape.program, true);
+  if (!program.header) return null;
+  const events = expandAll(program).filter((e) => barOf(e.startBeat) <= MAX_BARS);
+  if (!events.length) return null;
+  const lastBar = events.reduce((last, e) => Math.max(last, barOf(e.startBeat + e.lengthBeats - 0.01)), 1);
+  const bars = Math.min(program.header.bars, lastBar);
+  return {
+    header: {
+      title: tapeTitle(tape.program),
+      bpm: Math.min(300, Math.max(30, program.header.bpm)),
+      key: program.header.key.slice(0, MAX_NAME_CHARS),
+      scale: program.header.scale.slice(0, MAX_NAME_CHARS),
+      bars,
+    },
+    cast: castFrom(program.players),
+    knobs: program.knobs.slice(0, MAX_KNOBS).map((k) => ({ ...k, label: k.label.slice(0, MAX_LABEL_CHARS) })),
+    events,
+    written: formatBars(program, 1, bars),
+  };
+}

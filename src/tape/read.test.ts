@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_CAST } from "@/band/sounds";
+import { sadExample } from "@/lang/fixtures/sad";
+import { parseProgram } from "@/lang/parse";
+import { expandAll } from "@/music/expand";
+import { tape } from "@/test/helpers";
+import { readTape } from "./read";
+
+const read = (program: string) => readTape({ ...tape(), program });
+
+describe("readTape", () => {
+  it("gives back the whole song, bar by bar", () => {
+    const p = parseProgram(sadExample, true);
+    const open = read(sadExample)!;
+    expect(open.header).toEqual(p.header);
+    expect(open.knobs).toEqual(p.knobs);
+    expect(open.cast).toEqual(DEFAULT_CAST);
+    expect(open.events).toEqual(expandAll(p));
+    expect([...open.written.keys()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(open.written.get(2)!.join()).toContain('Chord("');
+  });
+
+  it("can't play what has no header, or no music", () => {
+    expect(read("root = Song(")).toBeNull();
+    expect(read('root = Song("Empty Rooms", 70, "A", "minor", 8, [], [])')).toBeNull();
+  });
+
+  it("gives a chair its usual instrument when this version doesn't know the one on the tape", () => {
+    const open = read(sadExample.replace("[", '[Player("kazoo"), Player("harp"), '))!;
+    expect(open.cast).toEqual({ ...DEFAULT_CAST, guitar: "harp" });
+    expect(open.events.length).toBeGreaterThan(0);
+  });
+
+  it("keeps a tampered tape within reason", () => {
+    const open = read(`root = Song("${"long ".repeat(100)}", 99999999, "${"A".repeat(500)}", "minor", 1000000000, [], [\nNote("bass", "A2", 2, 1, 1),\nNote("bass", "A2", 900000000, 1, 1)\n])\n`)!;
+    expect(open.header.title.length).toBeLessThanOrEqual(80);
+    expect(open.header.key.length).toBeLessThan(20);
+    expect(open.header.bpm).toBeLessThanOrEqual(300);
+    expect(open.header.bars).toBe(2); // nothing is written after it
+    expect(open.events).toHaveLength(1);
+  });
+});
