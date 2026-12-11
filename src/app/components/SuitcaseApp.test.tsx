@@ -43,9 +43,9 @@ vi.mock("@/audio/engine", () => ({
     };
   },
 }));
-vi.mock("@/song/byok", async (original) => ({
-  ...(await original<typeof import("@/song/byok")>()),
-  composeWithKey: async function* (req: { mode: string; direction?: string }) {
+vi.mock("@/song/stream", async (original) => ({
+  ...(await original<typeof import("@/song/stream")>()),
+  composeStream: async function* (req: { mode: string; direction?: string }) {
     replies.asked.push(req);
     const reply = replies.next.shift()!;
     if (typeof reply !== "string") throw reply;

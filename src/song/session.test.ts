@@ -230,14 +230,13 @@ describe("opening a song", () => {
     session.dispose();
   });
 
-  it("says so when the request is refused, and remembers the prompt", async () => {
+  it("says so when the request is refused", async () => {
     const b = bench();
     b.replies.push(refusal("quota"));
     await b.session.compose("sad");
     expect(b.calls).toHaveLength(1);
     expect(b.session.state).toBe("error");
     expect(b.session.error).toMatchObject({ code: "quota" });
-    expect(b.session.retryPrompt).toBe("sad");
   });
 
   it("drops the running request when another song is asked for", async () => {
@@ -447,31 +446,7 @@ describe("writing while it plays", () => {
     expect(b.timeline.completeThroughBar).toBeGreaterThan(2);
   });
 
-  it("forgets a refused song once its own bars run out, or the listener lets it go", async () => {
-    const b = bench();
-    await b.session.compose("sad");
-    b.replies.push(refusal("quota"));
-    await b.session.compose("happy");
-    expect(b.session.retryPrompt).toBe("happy");
-    b.replies.push(refusal("quota"));
-    await b.playTo(6);
-    expect(b.session.retryPrompt).toBeNull(); // a key now takes "sad" further
-
-    const c = bench();
-    await c.session.compose("sad");
-    c.replies.push(refusal("quota"));
-    await c.session.compose("happy");
-    c.session.letGo();
-    expect(c.session.retryPrompt).toBeNull();
-
-    const d = bench();
-    d.replies.push(refusal("quota"));
-    await d.session.compose("happy");
-    d.session.letGo();
-    expect(d.session.retryPrompt).toBe("happy"); // nothing else is playing
-  });
-
-  it("stops asking at once when the free bars are used up", async () => {
+  it("stops asking at once when the day's bars are used up", async () => {
     const b = bench();
     await b.session.compose("sad");
     b.replies.push(refusal("quota"));

@@ -11,36 +11,31 @@ describe("checkAndConsume", () => {
     redis = new FakeRedis();
   });
 
-  it("allows 3 songs a day and denies the 4th", async () => {
-    for (let i = 0; i < 3; i++) expect((await checkAndConsume(redis, keys("a"), "song", today)).ok).toBe(true);
-    expect(await checkAndConsume(redis, keys("a"), "song", today)).toEqual({ ok: false, remaining: 0 });
-  });
-
-  it("allows 120 sections a day and denies the next", async () => {
-    for (let i = 0; i < 120; i++) await checkAndConsume(redis, keys("a"), "section", today);
-    expect((await checkAndConsume(redis, keys("a"), "section", today)).ok).toBe(false);
-    expect((await checkAndConsume(redis, keys("a"), "song", today)).ok).toBe(true);
+  it("allows 50 requests a day and denies the next", async () => {
+    for (let i = 0; i < 50; i++) expect((await checkAndConsume(redis, keys("a"), "request", today)).ok).toBe(true);
+    expect(await checkAndConsume(redis, keys("a"), "request", today)).toEqual({ ok: false, remaining: 0 });
+    expect((await checkAndConsume(redis, keys("a"), "request", "2026-12-12")).ok).toBe(true);
   });
 
   it("still denies a new cookie from the same IP", async () => {
-    for (let i = 0; i < 3; i++) await checkAndConsume(redis, keys("a"), "song", today);
-    expect((await checkAndConsume(redis, keys("b"), "song", today)).ok).toBe(false);
+    for (let i = 0; i < 50; i++) await checkAndConsume(redis, keys("a"), "request", today);
+    expect((await checkAndConsume(redis, keys("b"), "request", today)).ok).toBe(false);
   });
 
   it("does not count denied calls", async () => {
-    for (let i = 0; i < 3; i++) await checkAndConsume(redis, keys("a"), "song", today);
+    for (let i = 0; i < 50; i++) await checkAndConsume(redis, keys("a"), "request", today);
     const snapshot = new Map(redis.store);
-    await checkAndConsume(redis, keys("a"), "song", today);
+    await checkAndConsume(redis, keys("a"), "request", today);
     expect(redis.store).toEqual(snapshot);
   });
 
   it("reports what is left", async () => {
-    expect(await checkAndConsume(redis, keys("a"), "song", today)).toEqual({ ok: true, remaining: 2 });
+    expect(await checkAndConsume(redis, keys("a"), "request", today)).toEqual({ ok: true, remaining: 49 });
   });
 });
 
 describe("spend cap", () => {
-  it("closes the free tier once today's spend passes the cap", async () => {
+  it("closes once today's spend passes the cap", async () => {
     const redis = new FakeRedis();
     expect(await reserveSpend(redis, today, 5)).toBe(true);
     await addSpend(redis, today, 5.01);

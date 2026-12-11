@@ -38,10 +38,9 @@ const requestShape = z.object({
     .optional(),
   fromBar: z.number().int().min(1).max(MAX_BAR).optional(),
   toBar: z.number().int().min(1).max(MAX_BAR).optional(),
-  byokKey: z.string().min(1).max(300).optional(),
 });
 
-/** One request is one section: it counts once against the free tier, so it can't ask for a whole album. */
+/** One request is one section: it counts once against the daily limit, so it can't ask for a whole album. */
 export const composeRequestSchema = requestShape.refine(
   ({ fromBar = 1, toBar = fromBar }) => toBar >= fromBar && toBar < fromBar + MAX_SECTION_BARS,
   "Ask for 1 to 4 bars at a time.",

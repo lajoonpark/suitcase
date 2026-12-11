@@ -516,7 +516,7 @@
   color: var(--paper);
 }
 
-/* Key dialog: a sheet of studio paper. */
+/* A sheet of studio paper. */
 .dialog {
   margin: auto;
   width: min(480px, calc(100vw - 32px));
@@ -548,40 +548,10 @@
   line-height: 1.5;
 }
 
-.dialogError {
-  color: #9c2a15;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.dialogLabel {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.dialog .promptInput {
-  background: #fff7e4;
-}
-
 .dialogNote {
   font-size: 14px;
   line-height: 1.5;
   color: #4a3527;
-}
-
-.dialogActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-  padding-bottom: 4px;
-}
-
-.dialogActions .linkButton {
-  margin-right: auto;
-  color: var(--ink);
 }
 
 .sheetHead {
