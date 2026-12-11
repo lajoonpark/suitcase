@@ -51,6 +51,36 @@ describe("live controls", () => {
     expect(useKnobStore.getState().grabbedAt).toBeGreaterThan(before);
   });
 
+  it("lets go when the button came up somewhere the knob never heard about", () => {
+    const knob = screen.getByRole("slider", { name: "loneliness" });
+    knob.setPointerCapture = () => {};
+    fireEvent.pointerDown(knob, { pointerId: 1, buttons: 1, clientY: 100 });
+    fireEvent.pointerMove(knob, { pointerId: 1, buttons: 1, clientY: 82 });
+    expect(useKnobStore.getState().knobs[0].value).toBeCloseTo(50);
+    const before = useKnobStore.getState().lastReleaseAt;
+    // No pointerup: the cursor just comes back with nothing pressed.
+    fireEvent.pointerMove(knob, { pointerId: 1, buttons: 0, clientY: 10 });
+    expect(useKnobStore.getState().knobs[0].value).toBeCloseTo(50);
+    expect(useKnobStore.getState().lastReleaseAt).toBeGreaterThan(before);
+  });
+
+  it("lets go when the browser takes the pointer away", () => {
+    const knob = screen.getByRole("slider", { name: "loneliness" });
+    knob.setPointerCapture = () => {};
+    fireEvent.pointerDown(knob, { pointerId: 1, buttons: 1, clientY: 100 });
+    fireEvent.lostPointerCapture(knob, { pointerId: 1 });
+    fireEvent.pointerMove(knob, { pointerId: 1, buttons: 1, clientY: 10 });
+    expect(useKnobStore.getState().knobs[0].value).toBe(40);
+  });
+
+  it("is only turned with the main button", () => {
+    const knob = screen.getByRole("slider", { name: "loneliness" });
+    knob.setPointerCapture = () => {};
+    const before = useKnobStore.getState().grabbedAt;
+    fireEvent.pointerDown(knob, { pointerId: 1, button: 2, buttons: 2, clientY: 100 });
+    expect(useKnobStore.getState().grabbedAt).toBe(before);
+  });
+
   it("flips a toggle and releases it", () => {
     fireEvent.click(screen.getByRole("switch", { name: "let it resolve hopefully" }));
     expect(useKnobStore.getState().knobs[1].value).toBe(1);
@@ -88,7 +118,7 @@ describe("live controls", () => {
     view.rerender(<Renderer library={library} response={grownSource} isStreaming={false} />);
 
     expect(view.getByRole("slider", { name: "vinyl" })).toBe(knob);
-    fireEvent.pointerMove(knob, { pointerId: 1, clientY: 10 });
+    fireEvent.pointerMove(knob, { pointerId: 1, buttons: 1, clientY: 10 });
     expect(useKnobStore.getState().knobs.find((k) => k.label === "vinyl")!.value).toBeCloseTo(80);
   });
 });
