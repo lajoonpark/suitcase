@@ -1,11 +1,17 @@
-import { createLibrary, defineComponent } from "@openuidev/react-lang";
+import { createLibrary, defineComponent, type ElementNode } from "@openuidev/react-lang";
 import { useContext } from "react";
 import { z } from "zod/v4";
+import { useBandStore } from "@/band/bandStore";
+import { chairOf, SOUND_NAMES, type Sound } from "@/band/sounds";
 import { useDeskMix } from "@/levers/trimStore";
 import { liveHeader, SongHeaderContext } from "@/song/liveHeader";
 import { KnobControl, ToggleControl } from "./controls";
 
 // Zod key order is the positional argument order in OpenUI Lang.
+
+const playerProps = z.object({
+  sound: z.enum(SOUND_NAMES).describe("What this player holds. It decides their chair: melody, chords, bass or drums"),
+});
 
 const knobProps = z.object({
   label: z.string().describe('Name of the feeling this knob controls, e.g. "loneliness"'),
@@ -54,6 +60,19 @@ export type DrumPatternProps = z.infer<typeof drumPatternProps>;
 export type ChordProps = z.infer<typeof chordProps>;
 export type NoteProps = z.infer<typeof noteProps>;
 
+/** The sound now in the chair the AI filled, so a swap by the listener shows at once. */
+function PlayerName({ sound }: { sound: Sound }) {
+  const now = useBandStore((s) => s.cast[chairOf(sound)]);
+  return <li>{now}</li>;
+}
+
+export const Player = defineComponent({
+  name: "Player",
+  description: "One of the four players in the band, and what they play on.",
+  props: playerProps,
+  component: ({ props }) => <PlayerName sound={props.sound} />,
+});
+
 export const Knob = defineComponent({
   name: "Knob",
   description: "A dial for one feeling in the song. The listener turns it to reshape the music.",
@@ -97,6 +116,13 @@ function SongMeta({ musicKey, scale, bpm }: { musicKey: string; scale: string; b
   return <p className="song-meta">{`${musicKey} ${scale}, ${live ? `${live.bpm} BPM, ${live.bars} bars` : `${bpm} BPM`}`}</p>;
 }
 
+/** The controls array holds two kinds of thing: who plays (one per chair, the last one named), and what the listener can turn. */
+function splitControls(nodes: unknown): { players: ElementNode[]; controls: ElementNode[] } {
+  const all = Array.isArray(nodes) ? (nodes as ElementNode[]) : [];
+  const seats = new Map(all.filter((n) => n?.typeName === "Player").map((n) => [chairOf(n.props.sound as Sound), n]));
+  return { players: [...seats.values()], controls: all.filter((n) => n?.typeName !== "Player") };
+}
+
 export const Song = defineComponent({
   name: "Song",
   description: "The whole song: header, the listener's controls, then every musical part.",
@@ -106,33 +132,46 @@ export const Song = defineComponent({
     key: z.string().describe('Tonic, e.g. "A", "F#"'),
     scale: z.string().describe('"major", "minor", "dorian", ...'),
     bars: z.number().describe("How many bars this answer holds"),
-    knobs: z.array(z.union([Knob.ref, Toggle.ref])).describe("2 to 4 controls made for this prompt"),
+    knobs: z.array(z.union([Player.ref, Knob.ref, Toggle.ref])).describe("The four players, then 2 to 4 controls made for this prompt"),
     parts: z
       .array(z.union([DrumPattern.ref, Chord.ref, Note.ref]))
       .describe("All musical parts, one per line, in writing order"),
   }),
-  component: ({ props, renderNode }) => (
-    <section className="song-panel" aria-label="Song controls">
-      <header className="song-header">
-        <h2 className="song-title">{props.title}</h2>
-        <SongMeta musicKey={props.key} scale={props.scale} bpm={props.bpm} />
-      </header>
-      <div className="knob-row">{renderNode(props.knobs)}</div>
-    </section>
-  ),
+  component: ({ props, renderNode }) => {
+    const { players, controls } = splitControls(props.knobs);
+    return (
+      <section className="song-panel" aria-label="Song controls">
+        <header className="song-header">
+          <h2 className="song-title">{props.title}</h2>
+          <SongMeta musicKey={props.key} scale={props.scale} bpm={props.bpm} />
+          {players.length > 0 && (
+            <ul className="song-band" aria-label="The band">
+              {renderNode(players)}
+            </ul>
+          )}
+        </header>
+        <div className="knob-row">{renderNode(controls)}</div>
+      </section>
+    );
+  },
 });
 
 export const library = createLibrary({
   root: "Song",
-  components: [Song, Knob, Toggle, DrumPattern, Chord, Note],
+  components: [Song, Player, Knob, Toggle, DrumPattern, Chord, Note],
   componentGroups: [
     {
       name: "Song",
       components: ["Song"],
       notes: [
         "Write root = Song(...) first, with every part inline, one component per line.",
-        "Writing order inside Song: knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes.",
+        "Writing order inside Song: players and knobs, then DrumPattern, then bar by bar: that bar's Chords, its bass Notes, its piano (melody) Notes.",
       ],
+    },
+    {
+      name: "Band",
+      components: ["Player"],
+      notes: ["Four players, one for each chair, at the start of the controls array when a song opens."],
     },
     {
       name: "Controls",

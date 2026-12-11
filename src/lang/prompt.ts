@@ -1,5 +1,6 @@
 import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import { z } from "zod/v4";
+import { chairOf, CHAIR_NAMES, SOUND_NAMES } from "@/band/sounds";
 import type { ChatMessage } from "@/server/openrouter";
 import { planFor } from "./form";
 import spec from "./openui.spec.json";
@@ -23,6 +24,11 @@ const requestShape = z.object({
     .array(z.object({ label: z.string().max(80), value: z.number().min(0).max(100) }))
     .max(8)
     .optional(),
+  /** Who plays what, and what the listener asked single players for. */
+  band: z
+    .array(z.object({ sound: z.enum(SOUND_NAMES), note: z.enum(["busier", "simpler"]).optional() }))
+    .max(4)
+    .optional(),
   fromBar: z.number().int().min(1).max(MAX_BAR).optional(),
   toBar: z.number().int().min(1).max(MAX_BAR).optional(),
   byokKey: z.string().min(1).max(300).optional(),
@@ -40,12 +46,16 @@ const PREAMBLE = `You are Suitcase, a band in a suitcase. The listener describes
 
 Write root = Song(...) with every part inline in its arrays, one component per line, in this exact order:
 1. The Song header (title, bpm, key, scale, and how many bars this answer holds).
-2. When you open a song: 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes. After the opening the controls exist already, so write [].
+2. When you open a song: first the band, one Player for each of the four chairs, chosen for this feeling. Then, in the same array, 2 to 4 Knob or Toggle controls named after feelings in the prompt (for example "loneliness", "let it resolve hopefully"). Each pulls levers: tempo, loudness, brightness, space, swing, density, with + or - for the direction that turning the control up pushes. After the opening the band and the controls exist already, so write [].
 3. One DrumPattern for the bars you were asked for (a second one only for a fill in the last bar).
 4. Then the music bar by bar, because each bar plays as soon as it is written: for the first bar, its Chord(s), then its bass Notes, then its piano Notes; then the same for the next bar. Never go back to an earlier bar, and stop after the last bar you were asked for.`;
 
 /** An opening and the bars after it: what every answer should look like. */
 const OPENING_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [
+  Player("upright piano"),
+  Player("acoustic guitar"),
+  Player("upright bass"),
+  Player("brushes"),
   Knob("loneliness", "tempo:-,loudness:-,brightness:-,space:+,density:-", 40),
   Toggle("let it resolve hopefully", "brightness:+,loudness:+", false)
 ], [
@@ -77,6 +87,8 @@ const NEXT_EXAMPLE = `root = Song("Empty Rooms", 70, "A", "minor", 2, [], [
 
 const RULES = [
   "Write exactly one parts array: open it after the controls, put every DrumPattern, Chord and Note straight into it, and close it once, after the last note of the last bar. No array per bar, no arrays inside it, no named parts, nothing after the closing ]).",
+  "Cast the band for the feeling. Melody: upright piano, music box or violin. Chords: acoustic guitar, electric guitar or harp. Bass: electric bass, upright bass or synth bass. Drums: drum kit, brushes or drum machine. Choose the usual piano, acoustic guitar, electric bass and drum kit only when nothing else fits better.",
+  'Note("piano", ...) is the melody player and Chord(...) the chords player, whatever they hold. Write for what they hold: long lines for a violin, short light notes for a music box, strummed chords for a harp, few hits for brushes.',
   "Stay strictly in the song's key and scale. Melody notes on strong beats belong to the current chord.",
   "Bar 1 of the song is an intro: drums, chord and bass only. The piano melody enters in bar 2.",
   "Melody: piano, between C4 and C6, singable phrases of 2 or 4 bars with rests. Pick up where the last bar left off.",
@@ -118,6 +130,12 @@ function knobLines(knobs: ComposeRequest["knobs"]): string {
   return knobs.map((k) => `- ${k.label}: ${Math.round(k.value)}/100`).join("\n");
 }
 
+function bandLines(band: NonNullable<ComposeRequest["band"]>): string {
+  return band
+    .map(({ sound, note }) => `- ${CHAIR_NAMES[chairOf(sound)]}: ${sound}${note ? ` (the listener asked this player to play ${note})` : ""}`)
+    .join("\n");
+}
+
 function userMessage(req: ComposeRequest): string {
   if (req.mode === "new") {
     return `The listener's prompt: "${req.prompt}"\n\nOpen the song: the header, the controls and bars 1..${OPENING_BARS} only. You will be asked for the next bars while these play.`;
@@ -133,6 +151,7 @@ function userMessage(req: ComposeRequest): string {
     `The listener's prompt: "${req.prompt}"`,
     `The song so far:\n${req.context ?? ""}`,
     `The controls right now (0 = not at all, 100 = as much as possible). Let the new bars follow them:\n${knobLines(req.knobs)}`,
+    ...(req.band?.length ? [`The band right now. Write for what they hold:\n${bandLines(req.band)}`] : []),
     ...(req.direction ? [`While it was playing, the listener told the band: "${req.direction}". Make that clearly heard from here on, while it stays the same song.`] : []),
     task,
     `Write root = Song(...) with the same title, bpm, key and scale, ${count} for bars, an empty knobs array [], and parts only for bars ${from}..${to}, using absolute bar numbers: DrumPattern(${from}, ${count}, ...) and so on.`,

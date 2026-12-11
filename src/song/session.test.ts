@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposeRequest } from "@/lang/prompt";
+import { useBandStore } from "@/band/bandStore";
+import { DEFAULT_CAST } from "@/band/sounds";
 import { useKnobStore } from "@/levers/knobStore";
 import { barOf } from "@/music/pitch";
 import { Timeline } from "@/music/timeline";
@@ -86,6 +88,7 @@ function bench() {
 beforeEach(() => {
   vi.useFakeTimers();
   useKnobStore.getState().setKnobs([]);
+  useBandStore.getState().reset();
 });
 
 afterEach(() => {
@@ -627,5 +630,84 @@ describe("ending a song", () => {
     b.session.dispose();
     await b.playTo(7);
     expect(b.calls).toHaveLength(1);
+  });
+});
+
+describe("the band", () => {
+  const band = () => useBandStore.getState();
+  const cast = (players: string) => answer([...barLines(1), ...barLines(2)], KNOBS.replace("[", `[ ${players},`));
+
+  it("is cast by the AI before the first note, and a chair it leaves out keeps its usual instrument", async () => {
+    const b = bench();
+    b.replies.push(cast('Player("music box"), Player("harp")'));
+    const atPlay: unknown[] = [];
+    b.engine.play.mockImplementation(() => void atPlay.push(band().cast));
+    await b.session.compose("a lullaby");
+    expect(atPlay).toEqual([{ ...DEFAULT_CAST, piano: "music box", guitar: "harp" }]);
+    expect(useKnobStore.getState().knobs).toHaveLength(2);
+  });
+
+  it("keeps what the listener picks while the opening is still being written", async () => {
+    const b = bench();
+    let finish!: () => void;
+    b.state.hold = new Promise((r) => (finish = r));
+    b.replies.push(cast('Player("music box")'));
+    const done = b.session.compose("a lullaby");
+    await b.settle();
+    band().setSound("violin");
+    finish();
+    await done;
+    expect(band().cast.piano).toBe("violin");
+  });
+
+  it("starts each song with a new band", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    band().setSound("violin");
+    band().setOut("drums", true);
+    band().setNote("bass", "busier");
+    await b.session.compose("happy");
+    expect(band()).toMatchObject({ cast: DEFAULT_CAST, out: [], notes: {} });
+  });
+
+  it("is described to the AI with every section", async () => {
+    const b = bench();
+    b.replies.push(cast('Player("violin"), Player("brushes")'));
+    await b.session.compose("sad");
+    band().setNote("piano", "simpler");
+    await b.playTo(6);
+    expect(b.calls[1].req.band).toEqual([
+      { sound: "violin", note: "simpler" },
+      { sound: "acoustic guitar" },
+      { sound: "electric bass" },
+      { sound: "brushes" },
+    ]);
+  });
+
+  it("has the coming bars written again after a player is asked for something, and only then", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    await b.playTo(6); // bars 3-4 are written
+    await b.playTo(6.5);
+    b.session.bandChanged();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(b.calls).toHaveLength(2); // nothing was asked
+    band().setNote("bass", "busier");
+    b.session.bandChanged();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(b.calls).toHaveLength(3);
+    expect(b.calls[2].req.band![2]).toEqual({ sound: "electric bass", note: "busier" });
+  });
+
+  it("is not changed by the AI on its own later in the song", async () => {
+    const b = bench();
+    await b.session.compose("sad");
+    b.replies.push((req) => {
+      const lines = section(req);
+      return [lines[0].replace("[],", '[Player("violin")],'), ...lines.slice(1)];
+    });
+    await b.playTo(6);
+    expect(b.bars()).toEqual([1, 2, 3, 4]);
+    expect(band().cast).toEqual(DEFAULT_CAST);
   });
 });
