@@ -27,7 +27,7 @@ prompt ──► /api/compose ──► OpenRouter (streams OpenUI Lang)
 - `src/music`: pitch maths, expanding chords and drum patterns into events, and the `Timeline` (seamless per-bar rewrites, hold-filler when the AI falls behind).
 - `src/audio`: the Tone.js engine. Audio and drawing read the same Transport clock, so notes land exactly when they sound.
 - `src/view`: the canvas stage (61-key keyboard C2 to C7, plus drum pads).
-- `src/levers`: knobs map onto tempo, loudness, brightness, space, swing and density without the AI.
+- `src/levers`: knobs and the six faders on the desk set tempo, loudness, brightness, space, swing and density without the AI.
 - `src/song`: the session. It opens a song, writes the next bars just before they are needed, and follows knobs and directions.
 - `src/server`: OpenRouter streaming and the free-tier quota.
 

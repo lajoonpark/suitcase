@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { ev, k } from "@/test/helpers";
-import { applyLevers, keepAtDensity, leverSums, NEUTRAL_MIX, parseLevers, performed } from "./levers";
+import { LEVERS } from "@/music/types";
+import {
+  applyLevers,
+  faderPosition,
+  keepAtDensity,
+  leverSums,
+  NEUTRAL_MIX,
+  NO_TRIMS,
+  parkedFaders,
+  parseLevers,
+  performed,
+  trimFor,
+} from "./levers";
 
 describe("parseLevers", () => {
   it("parses lever:direction pairs and skips unknown levers and bad tokens", () => {
@@ -77,5 +89,48 @@ describe("leverSums", () => {
   it("adds up what every control pulls, clamped to the lever's travel", () => {
     const sums = leverSums([k("loneliness", 100, "tempo:-,space:+"), k("ache", 75, "space:+,brightness:-")]);
     expect(sums).toEqual({ tempo: -1, loudness: 0, brightness: -0.5, space: 1, swing: 0, density: 0 });
+  });
+});
+
+describe("faders", () => {
+  it("rest where each setting does nothing: swing at the bottom, density at the top, the rest in the middle", () => {
+    const rest = Object.fromEntries(LEVERS.map((l) => [l, faderPosition(l, [], NO_TRIMS)]));
+    expect(rest).toEqual({ tempo: 0.5, loudness: 0.5, brightness: 0.5, space: 0.5, swing: 0, density: 1 });
+  });
+
+  it("stay where they are put, even when knobs already pull that setting past its limit", () => {
+    for (const lever of LEVERS) {
+      for (const dir of ["+", "-"]) {
+        const knobs = [k("a", 100, `${lever}:${dir}`), k("b", 100, `${lever}:${dir}`)];
+        for (const p of [0, 0.3, 1]) {
+          const trims = { ...NO_TRIMS, [lever]: trimFor(lever, p, knobs) };
+          expect(faderPosition(lever, knobs, trims), `${lever}${dir} at ${p}`).toBeCloseTo(p);
+        }
+      }
+    }
+  });
+
+  it("add to what the knobs do", () => {
+    const trims = { ...NO_TRIMS, tempo: 0.5, swing: 1, density: -1 };
+    expect(applyLevers([], trims)).toMatchObject({ tempoScale: 2 ** 0.25, swing: 0.5, density: 0.5 });
+    expect(applyLevers([k("sad", 0, "tempo:+")], trims).tempoScale).toBeCloseTo(2 ** -0.25);
+    expect(applyLevers([k("fast", 100, "tempo:+")], trims).tempoScale).toBeCloseTo(Math.SQRT2); // never past the end
+  });
+});
+
+describe("parkedFaders", () => {
+  const steady = [ev("drums", 42, 0), ev("drums", 42, 1), ev("piano", 60, 2)];
+
+  it("parks density without quick off-beat hats, and swing without off-beat notes", () => {
+    expect(Object.keys(parkedFaders(steady)).sort()).toEqual(["density", "swing"]);
+  });
+
+  it("parks neither when there is something for them to change", () => {
+    expect(parkedFaders([...steady, ev("drums", 42, 0.25)])).toEqual({});
+    expect(Object.keys(parkedFaders([...steady, ev("piano", 60, 1.5)]))).toEqual(["density"]);
+  });
+
+  it("parks nothing before there is a song", () => {
+    expect(parkedFaders([])).toEqual({});
   });
 });

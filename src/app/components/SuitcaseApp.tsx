@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AudioEngine } from "@/audio/engine";
 import { useKnobStore } from "@/levers/knobStore";
-import { applyLevers } from "@/levers/levers";
+import { applyLevers, parkedFaders } from "@/levers/levers";
+import { useTrimStore } from "@/levers/trimStore";
 import { exportMidi, midiFileName } from "@/midi/export";
 import { Desk } from "@/desk/Desk";
 import { Faders } from "@/desk/Faders";
@@ -22,6 +23,9 @@ import { KnobPanel } from "./KnobPanel";
 import { EXAMPLE_PROMPTS, PromptBar } from "./PromptBar";
 import { Ticker } from "./Ticker";
 import styles from "./suitcase.module.css";
+
+/** Everything the desk does to the sound: the feeling knobs plus the faders. */
+const deskMix = () => applyLevers(useKnobStore.getState().knobs, useTrimStore.getState().trims);
 
 function statusText(session: SongSession, ended: boolean): string {
   if (session.state === "streaming") return session.header ? "The band is writing…" : "Listening to your prompt…";
@@ -55,13 +59,15 @@ export function SuitcaseApp() {
   useEffect(() => {
     void engine.preload();
     engine.setOnEnded(() => setEndedSong(session.header));
+    const unsubscribeFaders = useTrimStore.subscribe(() => engine.setMix(deskMix()));
     const unsubscribe = useKnobStore.subscribe((s, prev) => {
-      if (s.knobs !== prev.knobs) engine.setMix(applyLevers(s.knobs));
+      if (s.knobs !== prev.knobs) engine.setMix(deskMix());
       if (s.grabbedAt !== prev.grabbedAt) session.knobGrabbed();
       if (s.lastReleaseAt !== prev.lastReleaseAt) session.knobReleased();
     });
     return () => {
       unsubscribe();
+      unsubscribeFaders();
       engine.setOnEnded(null);
       session.dispose();
       engine.stop();
@@ -117,8 +123,7 @@ export function SuitcaseApp() {
 
   const midiFile = () => {
     if (!session.header) return null;
-    const mix = applyLevers(useKnobStore.getState().knobs);
-    return { bytes: exportMidi(timeline.all(), session.header, mix), name: midiFileName(session.header.title) };
+    return { bytes: exportMidi(timeline.all(), session.header, deskMix()), name: midiFileName(session.header.title) };
   };
 
   const ended = endedSong !== null && endedSong === session.header;
@@ -199,7 +204,7 @@ export function SuitcaseApp() {
           </>
         }
         song={<KnobPanel source={session.source} streaming={session.state === "streaming"} />}
-        faders={<Faders />}
+        faders={<Faders parked={parkedFaders(timeline.all())} />}
         machine={
           <>
             <Meters timeline={timeline} clock={engine} />

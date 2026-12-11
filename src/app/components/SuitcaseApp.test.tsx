@@ -2,16 +2,19 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { promptExample } from "@/lang/fixtures/sad";
 import { NEUTRAL_MIX } from "@/levers/levers";
+import type { MixState } from "@/music/types";
 import { SuitcaseApp } from "./SuitcaseApp";
 
-const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0 }));
+const engine = vi.hoisted(() => ({ ended: null as null | (() => void), playing: false, beat: 0, mix: null as MixState | null }));
 const replies = vi.hoisted(() => ({ next: [] as (string | Error)[], asked: [] as { mode: string; direction?: string }[] }));
 
 vi.mock("@/audio/engine", () => ({
   AudioEngine: class {
     preload = async () => {};
     start = async () => {};
-    setMix = () => {};
+    setMix = (mix: MixState) => {
+      engine.mix = mix;
+    };
     setBars = () => {};
     bpm = () => 70;
     nowBeat = () => engine.beat;
@@ -133,5 +136,27 @@ describe("SuitcaseApp", () => {
     await playSong();
     expect(screen.getByText(/wrote bars 1–2/)).toBeInTheDocument();
     expect(screen.getByText(/Note\("piano", "B4", 8, 3, 2, 0\.75\)/)).toBeInTheDocument();
+  });
+
+  it("follows the faders at once without asking the AI, until a new song starts", async () => {
+    await playSong();
+    const asked = replies.asked.length;
+    const before = engine.mix!.tempoScale;
+    fireEvent.keyDown(screen.getByRole("slider", { name: "tempo" }), { key: "End" });
+    expect(engine.mix!.tempoScale).toBeCloseTo(Math.SQRT2);
+    await act(() => new Promise((r) => setTimeout(r, 750))); // longer than a knob waits before asking
+    expect(replies.asked).toHaveLength(asked);
+    replies.next.push(promptExample);
+    type("happy");
+    await press("New song");
+    expect(engine.mix!.tempoScale).toBeCloseTo(before);
+  });
+
+  it("parks the faders that have nothing to change in this song", async () => {
+    const isParked = (name: string) => screen.getByRole("slider", { name }).getAttribute("aria-disabled") === "true";
+    expect(isParked("density")).toBe(false);
+    await playSong();
+    expect(isParked("density")).toBe(true);
+    expect(isParked("swing")).toBe(false);
   });
 });

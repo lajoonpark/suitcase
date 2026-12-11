@@ -3,6 +3,7 @@ import { songMemory } from "@/lang/memory";
 import { parseProgram, streamBar, type ParsedProgram } from "@/lang/parse";
 import { MAX_SECTION_BARS, OPENING_BARS, type ComposeRequest } from "@/lang/prompt";
 import { useKnobStore } from "@/levers/knobStore";
+import { useTrimStore } from "@/levers/trimStore";
 import { expandAll } from "@/music/expand";
 import { BEATS_PER_BAR, barOf, LEAD_IN_BEATS } from "@/music/pitch";
 import type { Timeline } from "@/music/timeline";
@@ -178,6 +179,7 @@ export class SongSession {
       engine.stop();
       timeline.clear();
       useKnobStore.getState().setKnobs([]);
+      useTrimStore.getState().resetAll();
       this.prompt = prompt;
       this.direction = undefined;
       this.source = "";
