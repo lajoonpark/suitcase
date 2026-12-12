@@ -16,7 +16,9 @@ const cues = [
   ...KNOB_NOTCHES.map((t) => ({ t, kind: "notch" })),
 ];
 // The new players land with a thump, one after the other.
-const arrival = log.casts.filter((c) => c.t > 20).at(-1).t;
+// The band arrives with the first cast after the opening that changes who plays (directions can bring players later on).
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const arrival = log.casts.find((c, i) => c.t > 20 && i > 0 && !same(c.cast, log.casts[i - 1].cast)).t;
 for (let i = 0; i < 4; i++) cues.push({ t: arrival + 0.14 + i * 0.13, kind: "thump", level: [0.9, 0.7, 0.8, 1][i] });
 // Four on the sticks before the second song: the bar the app waits.
 const second = log.notes.find((n) => n.t > 25);
@@ -32,4 +34,4 @@ await page.addScriptTag({ content: bundle.outputFiles[0].text });
 const base64 = await page.evaluate(([log, cues]) => window.renderFilm(log, cues), [log, cues]);
 writeFileSync(`${here}out/sound.wav`, Buffer.from(base64, "base64"));
 await b.close();
-console.log(`${log.notes.length} notes, ${cues.length} small sounds`);
+console.log(`${log.notes.length} notes, ${cues.length} small sounds, ${log.effects?.length ?? 0} from the studio: ${(log.effects ?? []).map((e) => `${e.effect} ${e.t.toFixed(2)}`).join(", ")}`);

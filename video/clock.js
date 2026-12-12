@@ -12,6 +12,14 @@
   const timers = new Map();
   let frames = new Map();
   const EPOCH = Date.UTC(2026, 11, 12, 9);
+  // Chance, the same every take: the storm's lightning strikes at the same moments in every part of the film.
+  let seed = 0x5375;
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
 
   const later = (fn, ms, every, args) => {
     const id = nextId++;

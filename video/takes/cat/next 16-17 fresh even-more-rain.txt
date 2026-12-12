@@ -1,0 +1,19 @@
+root = Song("Judging, Lovingly", 92, "C", "major", 2, [
+  Knob("even more rain", "rain:+,brightness:-,space:+", 95)
+], [
+  DrumPattern(16, 1, "x...x...x...x...", "..X...X...X.XXX.", "x.x.x.x.x.x.x.x."),
+  Chord("Em", 16, 1, 4, true),
+  Note("bass", "E2", 16, 1, 2, 0.8),
+  Note("bass", "B2", 16, 3, 2, 0.75),
+  Note("piano", "C5", 16, 1, 1.5, 0.8),
+  Note("piano", "F5", 16, 2.5, 1.5, 0.8),
+  Note("piano", "E5", 16, 4, 1, 0.7),
+  DrumPattern(17, 1, "x.......x.......", "....x.......x...", "x.x.x.x.x.x.x.x."),
+  Chord("C", 17, 1, 4, true),
+  Note("bass", "C2", 17, 1, 2, 0.75),
+  Note("bass", "G2", 17, 3, 2, 0.7),
+  Note("piano", "E4", 17, 1, 0.5, 0.7),
+  Note("piano", "G4", 17, 1.5, 0.5, 0.65),
+  Note("piano", "E4", 17, 2, 1, 0.7),
+  Note("piano", "C4", 17, 3, 2, 0.6)
+])

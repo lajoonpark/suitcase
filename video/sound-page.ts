@@ -3,6 +3,7 @@ import * as Tone from "tone";
 import { createRack, createVoice, type Voice } from "@/audio/voices";
 import { loadSamples, needsSamples } from "@/audio/samples";
 import { createTextures } from "@/audio/textures";
+import { playEffect, type Effect } from "@/audio/effects";
 import { chairOf, type Sound } from "@/band/sounds";
 import { touch } from "@/music/feel";
 import type { MixState, NoteEvent } from "@/music/types";
@@ -11,7 +12,14 @@ interface Log {
   length: number;
   notes: { t: number; dur: number; sound: Sound; e: NoteEvent }[];
   mixes: { t: number; mix: MixState }[];
+  /** The studio's own sounds: the cat, the thunder. */
+  effects: { t: number; effect: Effect }[];
+  /** When a storm came inside, and when it cleared. */
+  storms: { t: number; on: boolean }[];
 }
+
+/** How hard it rains in a storm, as in the app's engine (src/audio/engine.ts). */
+const STORM_RAIN = 1;
 /** Small sounds that aren't music: keys, clicks, tape, feet of instruments on the floor. */
 type Cue = { t: number; kind: "key" | "click" | "tape" | "thump" | "stick" | "notch"; level?: number };
 
@@ -87,22 +95,30 @@ async function render(log: Log, cues: Cue[]): Promise<string> {
     if (t < 0) continue;
     at(t - 0.1, () => voices.get(sound)!.play(e.midi, t + lateSec, dur, velocity));
   }
-  for (const { t, mix } of log.mixes) {
-    at(t, () => {
+  // The rain, as the engine has it: a storm pours whatever the desk says, and comes in over two seconds.
+  let mix = log.mixes[0].mix;
+  let storm = false;
+  const weather = () => textures.set({ rain: storm ? Math.max(mix.rain, STORM_RAIN) : mix.rain, crackle: mix.crackle }, storm ? 2 : 0.6);
+  for (const m of log.mixes) {
+    at(m.t, () => {
+      mix = m.mix;
       rack.setMix(mix, 0.15);
-      textures.set({ rain: mix.rain, crackle: mix.crackle }, 0.6);
+      weather();
     });
   }
+  for (const s of log.storms ?? []) at(s.t, () => ((storm = s.on), weather()));
   const music = (await context.render(true)).get()!;
-  return wav(await withCues(music, cues));
+  return wav(await withCues(music, cues, log.effects ?? []));
 }
 
-async function withCues(music: AudioBuffer, cues: Cue[]): Promise<AudioBuffer> {
+async function withCues(music: AudioBuffer, cues: Cue[], effects: Log["effects"]): Promise<AudioBuffer> {
   const ctx = new OfflineAudioContext(2, music.length, RATE);
   const src = new AudioBufferSourceNode(ctx, { buffer: music });
   src.connect(ctx.destination);
   src.start(0);
   cues.forEach((c, n) => foley(ctx, c, n));
+  // Before rendering the context's clock is at 0, so the delay is the time in the film.
+  for (const { t, effect } of effects) if (t >= 0) playEffect(ctx, effect, t);
   return ctx.startRendering();
 }
 

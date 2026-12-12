@@ -4,7 +4,8 @@
 //   node film.mjs --dry           no pictures, only the log of what was played (out/log.json)
 //   node film.mjs --part 1/3      a third of the frames, to run three at once
 //   node film.mjs --from 20 --to 30
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+//   node film.mjs --dry --record  asks the live site for any answer there is no take of yet
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { browser, IN_PAGE } from "./lib.mjs";
 import { actions, captions, fades, FIRST_BEAT, FPS, LENGTH, OPENING, pointer, PULL, shots } from "./plan.mjs";
 
@@ -13,6 +14,8 @@ const arg = (name, usual) => {
   return i < 0 ? usual : (process.argv[i + 1] ?? true);
 };
 const dry = process.argv.includes("--dry");
+const record = process.argv.includes("--record");
+const LIVE = process.env.LIVE ?? "https://suitcase.lajoonpark.com";
 const every = Number(arg("every", 1));
 const [part, parts] = String(arg("part", "1/1")).split("/").map(Number);
 const from = Number(arg("from", 0));
@@ -23,12 +26,28 @@ const frames = `${here}out/${arg("out", every === 1 ? "frames" : "look")}`;
 mkdirSync(frames, { recursive: true });
 
 // ── The AI's answers, recorded from the live site: takes/cat/<what was asked for>.txt ──
+// An answer to a direction is named after it too: two quick directions can ask for the same bars.
+const slug = (words) => words.toLowerCase().match(/[a-z0-9]+/g)?.join("-") ?? "";
 const asked = [];
-function answerTo(body) {
+/** Answers being fetched from the live site. Time in the film waits for them, so a replay asks for the same things. */
+const pending = new Set();
+async function answerTo(body) {
   const req = JSON.parse(body);
-  const name = req.mode === "new" ? "new" : `${req.mode} ${req.fromBar}-${req.toBar}${req.fresh ? " fresh" : ""}`;
+  const name = req.mode === "new" ? "new" : `${req.mode} ${req.fromBar}-${req.toBar}${req.fresh ? ` fresh ${slug(req.direction ?? "")}` : ""}`;
   asked.push(name);
-  return readFileSync(`${here}takes/cat/${name}.txt`, "utf8").trim();
+  const file = `${here}takes/cat/${name}.txt`;
+  if (record && !existsSync(file)) {
+    const fetching = (async () => {
+      const res = await fetch(`${LIVE}/api/compose`, { method: "POST", headers: { "content-type": "application/json" }, body });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`the live site said ${res.status} to "${name}": ${text}`);
+      writeFileSync(file, text.trim() + "\n");
+      console.log(`recorded: ${name}`);
+    })();
+    pending.add(fetching);
+    await fetching.finally(() => pending.delete(fetching));
+  }
+  return readFileSync(file, "utf8").trim();
 }
 
 const b = await browser();
@@ -110,6 +129,10 @@ let shot = 0;
 for (let n = 0; n < Math.min(total, mine[1]); n++) {
   const t = n / FPS;
   if (t > to) break;
+  if (pending.size) {
+    await Promise.all(pending);
+    await page.evaluate(() => window.film.step(0));
+  }
   while (queue.length && queue[0].t <= t) {
     const a = queue.shift();
     if (a.do === "focus") await page.evaluate((s) => document.querySelector(s).focus({ preventScroll: true }), a.on);
@@ -119,7 +142,8 @@ for (let n = 0; n < Math.min(total, mine[1]); n++) {
     if (a.do === "end") await page.evaluate(() => window.suitcase().session.end());
     if (a.do === "press") {
       const p = await spot();
-          await page.mouse.click(p.x, p.y);
+      if (dry) console.log(`press at ${t.toFixed(2)}:`, await page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y); return `${Math.round(x)},${Math.round(y)} ${e?.tagName} ${e?.getAttribute("class") ?? ""} ${e?.dataset?.spot ?? ""}`; }, p));
+      await page.mouse.click(p.x, p.y);
       await page.evaluate(() => document.querySelector("dialog[open]") && window.film.raise());
     }
     if (a.do === "grab") {
@@ -154,9 +178,9 @@ for (let n = 0; n < Math.min(total, mine[1]); n++) {
 }
 
 if (part === parts || dry) {
-  const log = await page.evaluate(() => ({ notes: window.film.notes, mixes: window.film.mixes, casts: window.film.casts, ridden: window.film.ridden ?? null }));
+  const log = await page.evaluate(() => ({ notes: window.film.notes, mixes: window.film.mixes, casts: window.film.casts, effects: window.film.effects, storms: window.film.storms, ridden: window.film.ridden ?? null }));
   const shift = (x) => ({ ...x, t: x.t - zero });
-  writeFileSync(`${here}out/log.json`, JSON.stringify({ length: LENGTH, notes: log.notes.map(shift), mixes: log.mixes.map(shift), casts: log.casts.map(shift), ridden: log.ridden }));
+  writeFileSync(`${here}out/log.json`, JSON.stringify({ length: LENGTH, notes: log.notes.map(shift), mixes: log.mixes.map(shift), casts: log.casts.map(shift), effects: log.effects.map(shift), storms: log.storms.map(shift), ridden: log.ridden }));
   console.log(`asked for: ${asked.join(", ")}`);
   const s = await page.evaluate(() => { const { session: s } = window.suitcase(); return { state: s.state, live: s.live, bars: s.header?.bars, notice: s.notice, title: s.header?.title }; });
   console.log(JSON.stringify(s), `${log.notes.length} notes`);
