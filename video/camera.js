@@ -34,10 +34,23 @@
 
   /** Where the knobs are now: they come and go, so they are measured when they are needed. */
   function measured(name) {
-    if (name[0] !== ".") return box[name];
+    if (name[0] !== "." && name[0] !== "[") return box[name];
     const el = document.querySelector(name);
     const v = film.view;
     if (!el || !v) return (box[name] ??= { x: 650, y: 870, w: 540, h: 180 });
+    // Drawings have no offsets: take where they are on screen and undo the camera.
+    if (el instanceof SVGElement) {
+      const r = el.getBoundingClientRect();
+      const a = (-v.r * Math.PI) / 180;
+      const dx = (r.x + r.width / 2 - W / 2) / v.z;
+      const dy = (r.y + r.height / 2 - H / 2) / v.z;
+      const cx = v.x + dx * Math.cos(a) - dy * Math.sin(a);
+      const cy = v.y + dx * Math.sin(a) + dy * Math.cos(a);
+      const w = r.width / v.z;
+      const h = r.height / v.z;
+      const was = box[name] ?? { x: cx - w / 2, y: cy - h / 2, w, h };
+      return (box[name] = { x: mix(was.x, cx - w / 2, 0.08), y: mix(was.y, cy - h / 2, 0.08), w: mix(was.w, w, 0.08), h: mix(was.h, h, 0.08) });
+    }
     // Undo the camera. Offsets ignore transforms, so add those up instead.
     let x = 0, y = 0;
     for (let e = el; e; e = e.offsetParent) { x += e.offsetLeft; y += e.offsetTop; }
@@ -203,6 +216,8 @@
   film.notes = [];
   film.mixes = [];
   film.casts = [];
+  film.effects = [];
+  film.storms = [];
   film.plan = (list) => (shots = list);
   film.setup = (plan) => {
     survey();
@@ -230,6 +245,17 @@
     engine.setCast = (cast) => {
       film.casts.push({ t: film.now() / 1000, cast: { ...cast } });
       seat(cast);
+    };
+    // The studio's own sounds go straight to the speakers, past the note log: log them too.
+    const effect = engine.effect.bind(engine);
+    engine.effect = (name, delaySec = 0) => {
+      film.effects.push({ t: film.now() / 1000 + delaySec, effect: name });
+      effect(name, delaySec);
+    };
+    const storm = engine.setStorm.bind(engine);
+    engine.setStorm = (on) => {
+      film.storms.push({ t: film.now() / 1000, on });
+      storm(on);
     };
     const set = engine.setMix.bind(engine);
     engine.setMix = (m) => {

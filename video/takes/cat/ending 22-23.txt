@@ -1,0 +1,14 @@
+root = Song("Judging, Lovingly", 92, "C", "major", 2, [], [
+DrumPattern(22, 2, "x...............", "................", "x...x...x...x..."),
+Chord("Fmaj7", 22, 1, 4, true),
+Note("bass", "F2", 22, 1, 4, 0.6),
+Note("piano", "E4", 22, 1, 0.5, 0.6),
+Note("piano", "G4", 22, 1.5, 0.5, 0.55),
+Note("piano", "E4", 22, 2, 1, 0.6),
+Note("piano", "C4", 22, 3, 2, 0.5),
+Chord("C", 23, 1, 4, true),
+Note("bass", "C2", 23, 1, 4, 0.6),
+Note("piano", "E4", 23, 1, 0.5, 0.55),
+Note("piano", "G4", 23, 1.5, 0.5, 0.5),
+Note("piano", "C5", 23, 2, 3, 0.6)
+])

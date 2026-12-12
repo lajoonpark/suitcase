@@ -2,18 +2,27 @@
 import { readFileSync } from "node:fs";
 
 export const FPS = 60;
-export const LENGTH = 63;
+export const LENGTH = 82;
 
 export const PROMPT = "my cat is judging me but in a loving way";
-export const WISH = "make it rain";
+/** Asked for, more and more loudly, until it rains inside (src/room/curios.ts: five asks in one song). */
+export const WISHES = ["make it rain", "more rain", "even more rain", "MORE RAIN PLEASE", "RAIN!!!!!"];
 
 /** Seconds at which things happen. */
 const SUBMIT = 24.9;
 const KNOB = 31.2;
-const WISHED = 41.4;
-export const END_SONG = 49.4;
-const HOME = 50.0;
-const CARD = 57.15;
+/** The pointer pokes the cat. */
+const POKE = 40.3;
+const WISHED = 45.4;
+/** Enter, for each ask after the first: quicker and quicker. */
+const ASKS = [WISHED + 7.2, WISHED + 10.0, WISHED + 12.6, WISHED + 15.2];
+/** The keys of each later ask, quicker as they get louder. */
+const ASK_KEYS = ASKS.map((at, i) => typedBy(WISHES[i + 1], at, 17 + i));
+/** The fifth ask: the storm comes in. */
+const STORM = ASKS.at(-1);
+export const END_SONG = STORM + 7.0;
+const HOME = END_SONG + 0.6;
+const CARD = HOME + 7.15;
 
 // ── The opening tune: the AI's "First Hello", its bars put in an order that lets the players walk in one by one. ──
 const hello = JSON.parse(readFileSync(new URL("takes/opening.json", import.meta.url)));
@@ -44,6 +53,8 @@ export const FIRST_BEAT = 0.8;
 const bar = (n) => FIRST_BEAT + (n - 1) * 2.4; // 100 BPM
 
 const WIDE = ["glass", 0.5, 0.5, 1];
+/** Where the cat answers a touch. */
+const CAT = '[data-spot="cat"]';
 
 /** What the camera looks at: a thing, the spot on it (fractions), how close. The second pose is where a slow push ends. */
 export const shots = [
@@ -62,10 +73,19 @@ export const shots = [
   { t: KNOB - 1.5, move: 1.2, drift: 5, from: [".knob-row", 0.5, 0.3, 2.2], to: [".knob-row", 0.42, 0.34, 2.5] },
   // one note, all the way down
   { t: KNOB + 3.1, move: 1.1, ride: 2.3 },
+  // the cat, asleep under the music box's table, proves the prompt right
+  { t: POKE - 1.7, move: 1.0, drift: 3.4, from: [CAT, 0.5, 0.2, 3.3], to: [CAT, 0.52, 0.25, 3.8] },
   { t: WISHED - 2.6, move: 1.0, drift: 3, from: ["prompt", 0.5, 0.36, 2.5], to: ["prompt", 0.5, 0.34, 2.7] },
   // rain: the window, then the knob it brought
   { t: WISHED + 0.35, move: 1.1, drift: 4, from: ["room", 0.24, 0.36, 2.05], to: ["room", 0.2, 0.33, 3.1] },
   { t: WISHED + 4.4, move: 1.0, drift: 3, from: [".knob-row", 0.5, 0.5, 2.1], to: [".knob-row", 0.62, 0.5, 2.4] },
+  // more, and more: quick cuts between the words and the window, a little closer each time
+  ...ASKS.flatMap((at, i) => [
+    { t: Math.min(at - 1.4, ASK_KEYS[i][0].t - 0.4), move: 0.45, drift: 1.4, from: ["prompt", 0.5, 0.36, 2.6 + 0.1 * i], to: ["prompt", 0.5, 0.35, 2.75 + 0.1 * i] },
+    ...(at === STORM ? [] : [{ t: at + 0.3, move: 0.45, drift: 2.4, from: ["room", 0.22, 0.35, 2.3 + 0.25 * i, { in: 1 }], to: ["room", 0.21, 0.34, 2.55 + 0.25 * i, { in: 1 }] }]),
+  ]),
+  // and it rains inside
+  { t: STORM + 0.3, move: 0.9, drift: 6.4, from: ["room", 0.5, 0.56, 1.7, { in: 1 }], to: ["room", 0.53, 0.6, 1.95, { in: 1 }] },
   { t: HOME - 1.0, move: 1.2, from: WIDE },
   { t: CARD - 1.6, move: 2.4, drift: 8, from: ["room", 0.677, 0.66, 2.5], to: ["room", 0.677, 0.67, 2.75] },
 ];
@@ -77,17 +97,20 @@ export const pointer = [
   { t: SUBMIT + 0.3, hide: true, on: ["form button", "New song"] },
   { t: KNOB - 0.9, move: 0.8, on: ['[role="slider"]', "judging me"], fy: 0.72, pulls: true },
   { t: KNOB + 3.0, hide: true, on: ['[role="slider"]', "judging me"], fy: 0.72, pulls: true },
+  { t: POKE - 1.0, x: 1500, y: 1140, jump: true },
+  { t: POKE - 0.85, move: 0.75, on: CAT, fx: 0.55, fy: 0.45, press: [POKE] },
+  { t: POKE + 1.0, hide: true, on: CAT, fx: 0.55, fy: 0.45 },
   { t: HOME - 0.1, move: 0.8, on: ["button", "Take it home"], press: [HOME + 0.8] },
   { t: HOME + 1.7, move: 0.6, on: ["dialog button", "Copy a link"], press: [HOME + 2.6] },
   { t: HOME + 4.05, hide: true, on: ["dialog button", "Copy a link"] },
 ];
 
 export const captions = [
-  { t: bar(7) + 1.0, until: bar(9) + 0.3, text: "hi, we’re Suitcase.", x: 960, y: 250, size: 104, tilt: -2 },
+  { t: bar(7) + 1.0, until: bar(9) + 0.3, text: "welcome to your suitcase.", x: 960, y: 250, size: 104, tilt: -2 },
   { t: 21.6, until: SUBMIT + 0.1, text: "tell us how you feel", x: 1180, y: 190, size: 84, tilt: 1.4 },
   { t: SUBMIT + 2.2, until: KNOB - 1.6, text: "we’ll make it up as we go", x: 960, y: 930, size: 80, tilt: -1.4 },
   { t: KNOB - 0.6, until: KNOB + 2.9, text: "we even build the knobs", x: 960, y: 120, size: 80, tilt: 1.2 },
-  { t: KNOB + 4.4, until: WISHED - 2.7, text: "every note, live", x: 460, y: 220, size: 80, tilt: -2 },
+  { t: KNOB + 4.4, until: POKE - 1.8, text: "every note, live", x: 460, y: 220, size: 80, tilt: -2 },
   { t: WISHED + 1.6, until: WISHED + 4.4, text: "change your mind? just say so", x: 960, y: 930, size: 76, tilt: -1.2, kind: "mustard" },
   { t: HOME + 1.9, until: HOME + 4.25, text: "and it’s yours to keep", x: 960, y: 930, size: 80, tilt: 1.4 },
   { t: CARD, until: 999, text: "Suitcase", x: 960, y: 185, size: 230, tilt: -2, kind: "title" },
@@ -99,13 +122,25 @@ export const fades = [
   { name: "dark", t: 0, over: 0.9, to: 0 },
   { name: "notes", t: bar(7) - 0.6, over: 1.1, to: 1 },
   { name: "names", t: bar(7) - 0.2, over: 1.1, to: 1 },
+  // thinner notes over the cat
+  { name: "notes", t: POKE - 1.7, over: 0.8, to: 0.3 },
+  { name: "notes", t: WISHED - 2.6, over: 0.8, to: 1 },
   // thinner notes, so the rain can be seen
   { name: "notes", t: WISHED + 0.6, over: 1, to: 0.5 },
-  { name: "notes", t: WISHED + 4.2, over: 0.8, to: 1 },
+  // thinner still while it rains inside
+  { name: "notes", t: STORM + 0.2, over: 0.8, to: 0.3 },
+  { name: "notes", t: HOME - 1.0, over: 1, to: 1 },
   { name: "names", t: CARD - 0.95, over: 0.6, to: 0 },
   { name: "notes", t: CARD - 0.95, over: 0.75, to: 0 },
   { name: "card", t: CARD - 1.0, over: 1.4, to: 1 },
 ];
+
+/** A person at the keyboard, timed so the last key goes down `before` seconds ahead of `end`. */
+function typedBy(text, end, perSec, before = 0.18) {
+  const keys = typing(text, 0, perSec);
+  const took = keys.at(-1).t;
+  return keys.map((k) => ({ ...k, t: k.t + end - before - took }));
+}
 
 /** A person at the keyboard: quick, not even. */
 export function typing(text, from, perSec) {
@@ -124,9 +159,15 @@ export const actions = [
   { t: SUBMIT, do: "press" },
   { t: KNOB, do: "grab" },
   { t: KNOB + 2.5, do: "letgo" },
+  { t: POKE + 0.04, do: "press" },
   { t: WISHED - 1.75, do: "focus", on: TALK },
-  ...typing(WISH, WISHED - 1.5, 13).map((k) => ({ ...k, do: "key" })),
+  ...typing(WISHES[0], WISHED - 1.5, 13).map((k) => ({ ...k, do: "key" })),
   { t: WISHED, do: "enter" },
+  ...ASKS.flatMap((at, i) => [
+    { t: Math.min(at - 1.3, ASK_KEYS[i][0].t - 0.2), do: "focus", on: TALK },
+    ...ASK_KEYS[i].map((k) => ({ ...k, do: "key" })),
+    { t: at, do: "enter" },
+  ]),
   { t: END_SONG, do: "end" },
   { t: HOME + 0.84, do: "press" },
   { t: HOME + 2.64, do: "press" },
