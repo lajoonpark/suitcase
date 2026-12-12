@@ -363,4 +363,20 @@ describe("AudioEngine textures", () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(rainGain.gain.value).toBe(0);
   });
+
+  it("pours in a storm whatever the knobs say, and goes back to the desk's rain after", async () => {
+    const engine = new AudioEngine();
+    await engine.preload();
+    const timeline = new Timeline();
+    timeline.markStreamPosition(0, true);
+    const before = fake.tone!.nodes.length;
+    engine.play(timeline, header);
+    await engine.preload();
+    engine.setStorm(true);
+    const bus = fake.tone!.nodes.find((n) => n.kind === "Volume")!;
+    const rainGain = fake.tone!.nodes.slice(before).find((n) => n.kind === "Gain" && n.into === bus)!;
+    expect(rainGain.gain.value).toBeGreaterThan(0);
+    engine.setStorm(false);
+    expect(rainGain.gain.value).toBe(0);
+  });
 });

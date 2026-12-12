@@ -212,3 +212,373 @@
 .drums .glow {
   background: radial-gradient(closest-side, rgba(242, 105, 76, 0.7), transparent);
 }
+
+/* ---- Little things that answer when poked (see curios.ts) ---- */
+
+.weather,
+.indoorRain,
+.flash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* What the window does by day and after dark. */
+.room[data-dusk] .day,
+.room:not([data-dusk]) .night {
+  display: none;
+}
+
+.moonWink {
+  transform-origin: 356px 200px;
+  animation: moon-wink 1700ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+@keyframes moon-wink {
+  from,
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+  25%,
+  75% {
+    transform: scale(1.7);
+  }
+}
+
+.shootingStar {
+  animation: shooting-star 900ms 280ms cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+
+@keyframes shooting-star {
+  from {
+    transform: translate(414px, 152px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(250px, 232px);
+    opacity: 0;
+  }
+}
+
+.bird {
+  animation: bird-past 2200ms linear both;
+}
+
+@keyframes bird-past {
+  from {
+    transform: translate(252px, 214px);
+  }
+  50% {
+    transform: translate(336px, 196px);
+  }
+  to {
+    transform: translate(424px, 206px);
+  }
+}
+
+.wings {
+  animation: flap 220ms ease-in-out infinite alternate;
+}
+
+@keyframes flap {
+  to {
+    transform: scaleY(-0.6);
+  }
+}
+
+/* The bolt seen through the window: twice, quickly. */
+.bolt {
+  fill: none;
+  stroke: #fff8e0;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  opacity: 0;
+  animation: bolt 600ms linear both;
+}
+
+@keyframes bolt {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  4%,
+  22% {
+    opacity: 1;
+  }
+  28% {
+    opacity: 0.1;
+  }
+  36%,
+  48% {
+    opacity: 1;
+  }
+}
+
+/* Two flashes at most per strike, well under three a second. */
+.flash {
+  background: #e6edff;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: flash 700ms linear both;
+}
+
+@keyframes flash {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  4% {
+    opacity: 0.75;
+  }
+  22% {
+    opacity: 0.15;
+  }
+  34% {
+    opacity: 0.55;
+  }
+}
+
+/* In a storm the studio is darker, and it rains inside. */
+.room[data-storm] .dark {
+  opacity: 0.5 !important;
+  transition-duration: 2s;
+}
+
+.indoorRain {
+  animation: come-in 1600ms ease-out both;
+}
+
+@keyframes come-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.indoorDrops {
+  stroke: #cfe0ff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.5;
+  animation: indoor-rain 900ms linear infinite;
+}
+
+@keyframes indoor-rain {
+  to {
+    transform: translateY(560px);
+  }
+}
+
+.splash {
+  fill: none;
+  stroke: #cfe0ff;
+  stroke-width: 2;
+  opacity: 0;
+  animation: splash 900ms ease-out infinite;
+}
+
+@keyframes splash {
+  from {
+    transform: scale(0.2);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+.puddle {
+  fill: #9fb4d8;
+  opacity: 0;
+  animation: puddle 14s ease-out forwards;
+}
+
+@keyframes puddle {
+  to {
+    opacity: 0.22;
+  }
+}
+
+/* The cat breathes in its sleep, and jumps up when it wakes. */
+.catBreath {
+  transform-origin: 362px 54px;
+  animation: breathe 3.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    transform: scale(1.015, 1.06);
+  }
+}
+
+.catUp {
+  transform-origin: 362px 54px;
+  animation: cat-up 260ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+@keyframes cat-up {
+  from {
+    transform: scale(0.96, 0.85);
+  }
+}
+
+[data-cat="watch"] .catTail {
+  transform-origin: 404px 50px;
+  animation: tail-swish 2.8s ease-in-out infinite alternate;
+}
+
+[data-cat="hiss"] .catTail {
+  transform-origin: 404px 46px;
+  animation: tail-shiver 90ms linear infinite alternate;
+}
+
+@keyframes tail-swish {
+  to {
+    transform: rotate(-16deg);
+  }
+}
+
+@keyframes tail-shiver {
+  to {
+    transform: rotate(3deg);
+  }
+}
+
+.catSays {
+  font-family: var(--font-hand), cursive;
+  font-size: 24px;
+  font-weight: 700;
+  fill: #f0dfc0;
+  stroke: #1f1410;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  animation: says 1500ms ease-out both;
+}
+
+[data-cat="hiss"] .catSays {
+  font-size: 28px;
+  fill: #f2b33d;
+}
+
+@keyframes says {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  15%,
+  75% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.steam {
+  opacity: 0;
+  animation: steam 2600ms ease-out both;
+}
+
+@keyframes steam {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-26px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moonWink,
+  .shootingStar,
+  .bird,
+  .wings,
+  .catBreath,
+  .catUp,
+  .catTail,
+  [data-cat] .catTail,
+  .indoorDrops,
+  .splash,
+  .steam,
+  .catSays {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  /* Things that only exist while they move are shown still for a moment instead. */
+  .moonWink,
+  .catSays,
+  .steam {
+    animation: fade-by 1600ms ease-in-out both !important;
+  }
+
+  .splash {
+    display: none;
+  }
+
+  .flash {
+    animation: soft-flash 900ms ease-in-out both;
+  }
+}
+
+@keyframes fade-by {
+  from,
+  to {
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+}
+
+@keyframes soft-flash {
+  from,
+  to {
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.3;
+  }
+}
+
+/* Over the falling notes, the same size as the room: places to touch that would otherwise be under the glass. */
+.spots {
+  position: absolute;
+  inset: 0 0 clamp(56px, 17cqh, 140px) 0;
+  container-type: size;
+  pointer-events: none;
+}
+
+.spots svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.spot {
+  pointer-events: auto;
+  fill: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}

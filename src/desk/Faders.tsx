@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useKnobStore } from "@/levers/knobStore";
 import { faderPosition, trimFor } from "@/levers/levers";
 import { useTrimStore } from "@/levers/trimStore";
 import { LEVERS, type Lever } from "@/music/types";
+import { useCurios } from "@/room/curios";
 import styles from "./desk.module.css";
 
 /** Short enough for a strip of tape; screen readers get the full name. */
@@ -18,10 +19,14 @@ const TAPE: Record<Lever, string> = {
 };
 
 const CAP_PX = 34;
+/** Near enough the top to count as all the way up, and far enough down to count as backed off again. */
+const FLOORED = 0.97;
+const BACKED_OFF = 0.9;
 const STEPS: Record<string, number> = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, PageUp: 0.2, PageDown: -0.2 };
 
 /** What the feeling knobs are really doing: six faders that move with them, and that you can move yourself. */
 export function Faders({ parked }: { parked: Partial<Record<Lever, string>> }) {
+  useFuse(parked);
   return (
     <ul className={styles.faders} aria-label="Sound settings">
       {LEVERS.map((lever) => (
@@ -29,6 +34,22 @@ export function Faders({ parked }: { parked: Partial<Record<Lever, string>> }) {
       ))}
     </ul>
   );
+}
+
+/** Every fader that can move pushed all the way up: the fuse blows. Once, until one comes back down. */
+function useFuse(parked: Partial<Record<Lever, string>>) {
+  const knobs = useKnobStore((s) => s.knobs);
+  const trims = useTrimStore((s) => s.trims);
+  const blown = useRef(false);
+  const free = LEVERS.filter((lever) => !parked[lever]);
+  const lowest = Math.min(...free.map((lever) => faderPosition(lever, knobs, trims)));
+  useEffect(() => {
+    if (free.length < 3) return;
+    if (lowest >= FLOORED && !blown.current) {
+      blown.current = true;
+      useCurios.getState().blowFuse();
+    } else if (lowest < BACKED_OFF) blown.current = false;
+  }, [lowest, free.length]);
 }
 
 /** `parked`: why this fader has nothing to change right now. */

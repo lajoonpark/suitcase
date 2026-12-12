@@ -14,8 +14,12 @@ import { Meters } from "@/desk/Meters";
 import { Reels } from "@/desk/Reels";
 import { Timeline } from "@/music/timeline";
 import type { SongHeader } from "@/music/types";
+import { isMeow, rainAsk, useCurios } from "@/room/curios";
+import { roomLight } from "@/room/light";
 import { Players } from "@/room/Players";
 import { Room } from "@/room/Room";
+import { Spots } from "@/room/Spots";
+import { useStudio } from "@/room/useStudio";
 import { SongHeaderContext } from "@/song/liveHeader";
 import { SongSession } from "@/song/session";
 import { composeStream } from "@/song/stream";
@@ -164,8 +168,18 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
     };
   }, [engine, session]);
 
+  /** Words only a cat would say get an answer from the cat, and cost the band nothing. */
+  const answeredByCat = (words: string): boolean => {
+    if (!isMeow(words)) return false;
+    setPrompt("");
+    useCurios.getState().meow();
+    return true;
+  };
+
   const compose = (p: string) => {
+    if (answeredByCat(p)) return;
     keep();
+    useCurios.getState().clearSkies();
     setPrompt(p);
     void engine.start();
     void session.compose(p).then(() => {
@@ -175,6 +189,10 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   };
 
   const steer = (direction: string) => {
+    if (answeredByCat(direction)) return;
+    const weather = rainAsk(direction);
+    if (weather === "more") useCurios.getState().askedForRain();
+    if (weather === "less") useCurios.getState().clearSkies();
     setPrompt("");
     session.steer(direction);
   };
@@ -203,6 +221,7 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
 
   const startTape = () => {
     setPrompt("");
+    useCurios.getState().clearSkies();
     void engine.start();
     session.play();
   };
@@ -262,6 +281,15 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
   /** The AI has been asked something and hasn't answered yet. */
   const thinking = session.state === "streaming" || session.heeding;
 
+  useStudio({
+    effect: (effect, delaySec) => engine.effect(effect, delaySec),
+    setStorm: (on) => engine.setStorm(on),
+    shake: (delayMs) => thud(appRef.current, delayMs),
+    dusk: () => roomLight(engine.currentMix(), session.header?.scale ?? "").dusk,
+    playing: () => engine.isPlaying(),
+    rolling,
+  });
+
   return (
     <div ref={appRef} className={styles.app}>
       <header className={styles.beam}>
@@ -292,6 +320,7 @@ export function SuitcaseApp({ shared }: SuitcaseAppProps) {
             getMix={() => engine.currentMix()}
           />
         </div>
+        <Spots />
         {session.header && <Players onNote={() => session.bandChanged()} />}
         {!hasSong && shared && (
           <div className={styles.emptyState}>

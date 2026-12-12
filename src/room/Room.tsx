@@ -6,11 +6,13 @@ import type { Timeline } from "@/music/timeline";
 import type { MixState } from "@/music/types";
 import { Backdrop, Lamplight, WindowLight } from "./art/Backdrop";
 import { ART, type StringLine } from "./art";
+import { useCurios } from "./curios";
 import { foldIntoPiano } from "./art/Piano";
 import { roomLight } from "./light";
 import { meterLevels } from "./pose";
 import styles from "./room.module.css";
 import { useBandFrame, type BandClock } from "./useBandFrame";
+import { IndoorRain, Lightning, WindowCurios } from "./Weather";
 
 interface RoomProps {
   timeline: Timeline;
@@ -25,6 +27,11 @@ const CHAIRS = ["bass", "guitar", "piano", "drums"] as const;
 const KEY_LIT = "#f2b33d";
 /** How much of the gap to a new amount of movement closes per frame: about half a second in all. */
 const EASE = 0.1;
+
+/** The lamps when the fuse goes: they stutter, die, and come back. Multiples of how bright they were. */
+const FLICKER = [1, 0.15, 0.9, 0.05, 0.6, 0, 0, 0.4, 1];
+/** Without motion: they dim once and come back. */
+const DIM = [1, 0.3, 1];
 
 /** How strings bow and bodies sway in each chair: how far, and how fast they swing with the beat. */
 const TOUCH: Record<"bass" | "guitar" | "piano", { bow: number; hum: number; sway: number; swing: number }> = {
@@ -53,7 +60,10 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
   const root = useRef<HTMLDivElement>(null);
   const parts = useRef<Parts | null>(null);
   const lit = useRef(new Set<number>());
-  const shown = useRef<{ mix: MixState; scale: string } | null>(null);
+  const shown = useRef<{ mix: MixState; scale: string; storm: boolean } | null>(null);
+  const storm = useCurios((s) => s.storm);
+  const fuse = useCurios((s) => s.fuse);
+  const stormy = useRef(storm);
   const motion = useRef({ now: 1, target: 1 });
   const still = useRef(false);
 
@@ -82,12 +92,34 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
     return () => query.removeEventListener("change", apply);
   }, []);
 
+  useEffect(() => {
+    stormy.current = storm;
+  }, [storm]);
+
+  // The fuse blew: the lamps go, and the room goes dark until they come back.
+  useEffect(() => {
+    const p = parts.current;
+    if (!fuse || !p) return;
+    const steps = still.current ? DIM : FLICKER;
+    // A flicker jumps from one brightness to the next; without motion it fades.
+    const easing = still.current ? "ease-in-out" : "steps(1, end)";
+    for (const [name, out] of [["lamps", 0], ["dark", 0.85]] as const) {
+      const layer = p.named.get(`light-${name}`);
+      const lit = Number(layer?.style.opacity || 0);
+      layer?.animate?.(
+        steps.map((k) => ({ opacity: out + (lit - out) * k, easing })),
+        still.current ? 1400 : 1800,
+      );
+    }
+  }, [fuse]);
+
   useBandFrame(timeline, clock, ({ pose, mix, beat }) => {
     const p = parts.current;
     if (!p) return;
     // Set once per change; the layers ease over in CSS.
-    if (mix !== shown.current?.mix || scale !== shown.current.scale) {
-      shown.current = { mix, scale };
+    if (mix !== shown.current?.mix || scale !== shown.current.scale || stormy.current !== shown.current.storm) {
+      shown.current = { mix, scale, storm: stormy.current };
+      const rain = stormy.current ? 1 : mix.rain;
       const light = roomLight(mix, scale);
       motion.current.target = light.motion;
       root.current!.toggleAttribute("data-dusk", light.dusk);
@@ -97,8 +129,8 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
       fade("haze", light.haze * 0.5);
       fade("moon", light.dusk ? light.beam : 0);
       fade("sun", light.dusk ? 0 : light.beam);
-      fade("rain", mix.rain);
-      p.named.get("light-rain")!.toggleAttribute("data-raining", mix.rain > 0);
+      fade("rain", rain);
+      p.named.get("light-rain")!.toggleAttribute("data-raining", rain > 0);
       for (const chair of CHAIRS) p.named.get(`glow-${chair}`)!.parentElement!.toggleAttribute("data-out", mix.out.includes(chair));
     }
     motion.current.now += (motion.current.target - motion.current.now) * EASE;
@@ -136,10 +168,11 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
   });
 
   return (
-    <div ref={root} className={styles.room} aria-hidden="true">
+    <div ref={root} className={styles.room} aria-hidden="true" data-storm={storm || undefined}>
       <Backdrop dusk={roomLight(clock.currentMix(), scale).dusk} />
       <Lamplight />
       <WindowLight />
+      <WindowCurios />
       <div className={styles.haze} data-light="haze" />
       {CHAIRS.map((chair) => {
         const { Art } = ART[cast[chair]];
@@ -152,7 +185,9 @@ export function Room({ timeline, clock, scale, cast }: RoomProps) {
           </div>
         );
       })}
+      {storm && <IndoorRain />}
       <div className={styles.dark} data-light="dark" />
+      <Lightning />
       <div className={styles.glassSheen} />
     </div>
   );

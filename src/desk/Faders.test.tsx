@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useKnobStore } from "@/levers/knobStore";
 import { NO_TRIMS } from "@/levers/levers";
 import { useTrimStore } from "@/levers/trimStore";
+import { useCurios } from "@/room/curios";
 import { k } from "@/test/helpers";
 import { Faders } from "./Faders";
 
@@ -87,5 +88,21 @@ describe("Faders", () => {
     fireEvent.pointerMove(swing, { buttons: 1, clientY: 10 });
     expect(trims()).toEqual(NO_TRIMS);
     expect(fader("tempo")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("blows the fuse once when every fader is pushed to the top, and again only after one comes down", () => {
+    render(<Faders parked={{}} />);
+    const blown = () => useCurios.getState().fuse;
+    const before = blown();
+    for (const name of ["tempo", "loudness", "brightness", "space"]) fireEvent.keyDown(fader(name), { key: "End" });
+    expect(blown()).toBe(before); // density is already at the top; swing isn't
+    fireEvent.keyDown(fader("swing"), { key: "End" });
+    expect(blown()).toBe(before + 1);
+    fireEvent.keyDown(fader("swing"), { key: "ArrowDown" });
+    fireEvent.keyDown(fader("swing"), { key: "End" });
+    expect(blown()).toBe(before + 1);
+    fireEvent.keyDown(fader("swing"), { key: "PageDown" });
+    fireEvent.keyDown(fader("swing"), { key: "End" });
+    expect(blown()).toBe(before + 2);
   });
 });
